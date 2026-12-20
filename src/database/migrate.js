@@ -7,7 +7,7 @@
  * Run: npm run migrate
  */
 
-require('dotenv').config({ path: require('path').resolve(__dirname, '../../../.env') });
+require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env') });
 
 const { Pool } = require('pg');
 
@@ -62,6 +62,16 @@ const steps = [
       is_active  BOOLEAN      NOT NULL DEFAULT true,
       created_at TIMESTAMPTZ  NOT NULL DEFAULT NOW()
     )`
+  },
+
+  {
+    name: 'add onboarding fields to existing brands',
+    sql: `ALTER TABLE brands
+      ADD COLUMN IF NOT EXISTS business_name VARCHAR(255),
+      ADD COLUMN IF NOT EXISTS niche VARCHAR(50) NOT NULL DEFAULT 'general',
+      ADD COLUMN IF NOT EXISTS whatsapp_number VARCHAR(50),
+      ADD COLUMN IF NOT EXISTS cal_link TEXT,
+      ADD COLUMN IF NOT EXISTS onboarding_complete BOOLEAN NOT NULL DEFAULT false`
   },
 
   // ── Table: users ─────────────────────────────────────────────────────────────
