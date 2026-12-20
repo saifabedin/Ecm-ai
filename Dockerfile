@@ -1,10 +1,10 @@
-FROM node:20-alpine
+FROM node:22-alpine
 WORKDIR /app
 
 RUN apk add --no-cache ffmpeg python3 py3-pip
 
 COPY package*.json ./
-RUN npm install --omit=dev --no-audit --no-fund
+RUN npm ci --omit=dev --no-audit --no-fund
 
 COPY . .
 
