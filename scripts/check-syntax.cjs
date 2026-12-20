@@ -24,6 +24,7 @@ function walk(target) {
 
 for (const entry of roots) walk(path.join(root, entry));
 walk(path.join(root, 'server.js'));
+walk(path.join(root, 'ecosystem.config.js'));
 
 let failed = 0;
 for (const file of files) {
@@ -32,6 +33,12 @@ for (const file of files) {
     failed += 1;
     process.stderr.write(result.stderr || result.stdout || `Syntax check failed: ${file}\n`);
   }
+}
+
+const shellCheck = spawnSync('bash', ['-n', path.join(root, 'scripts/deploy.sh')], { encoding: 'utf8' });
+if (shellCheck.status !== 0) {
+  failed += 1;
+  process.stderr.write(shellCheck.stderr || shellCheck.stdout || 'Shell syntax check failed.\\n');
 }
 
 if (failed > 0) {
