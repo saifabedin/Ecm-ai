@@ -71,3 +71,4 @@ jobs:
           cache: "npm"
       - run: npm ci
       - run: cd frontend && npm ci && npm run build
+      - run: docker build -t ecm-ai-backend:ci .
