@@ -1,6 +1,6 @@
 const { Worker } = require('bullmq');
 require('../initEnv.cjs');
-const IORedis = require('ioredis');
+const { createRedisConnection } = require('../config/redis.cjs');
 const { runMasterAgent } = require('../agents/masterAgent.cjs');
 const { logJob } = require('../db/logs.cjs');
 const logger = require('../utils/logger.cjs');
@@ -35,12 +35,7 @@ process.on('uncaughtException', (err) => {
   gracefulShutdown('uncaughtException');
 });
 
-const connection = new IORedis({
-  host: process.env.REDIS_HOST || 'localhost',
-  port: process.env.REDIS_PORT || 6379,
-  maxRetriesPerRequest: null,
-  password: process.env.REDIS_PASSWORD || undefined,
-});
+const connection = createRedisConnection();
 
 const worker = new Worker(
   'ai-jobs',
