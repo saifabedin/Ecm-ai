@@ -49,6 +49,7 @@ export default function Onboarding() {
     setLoading(true); setError('')
     try {
       await apiFetch('/api/onboarding/complete', { method: 'POST' })
+      updateUser({ onboarding_complete: true })
       navigate('/')
     } catch (e) { setError(e.message) }
     finally { setLoading(false) }
