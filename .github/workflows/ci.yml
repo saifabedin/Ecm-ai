@@ -31,6 +31,11 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    env:
+      NODE_ENV: test
+      DB_SSL: 'false'
+      DATABASE_URL: postgresql://test:test@127.0.0.1:5432/ecm_test
+      JWT_SECRET: ci-only-test-secret-do-not-use-in-production
     services:
       postgres:
         image: postgres:16-alpine
@@ -59,6 +64,7 @@ jobs:
           node-version: "22"
           cache: "npm"
       - run: npm ci
+      - run: npm run migrate
       - run: npm test
 
   build:

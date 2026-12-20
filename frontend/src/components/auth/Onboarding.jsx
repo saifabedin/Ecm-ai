@@ -1,7 +1,7 @@
 // frontend/src/components/auth/Onboarding.jsx
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { apiFetch } from '../../utils/api.js'
+import { apiFetch } from '../../utils/api.js'\nimport { useAuth } from '../../context/AuthContext'
 
 const NICHES = [
   { id: 'dental',      label: 'Dental Clinic',           icon: '🦷' },
@@ -11,7 +11,7 @@ const NICHES = [
 ]
 
 export default function Onboarding() {
-  const navigate = useNavigate()
+  const navigate = useNavigate()\n  const { updateUser } = useAuth()
   const [step, setStep] = useState(1)
   const [niche, setNiche] = useState('')
   const [businessName, setBusinessName] = useState('')

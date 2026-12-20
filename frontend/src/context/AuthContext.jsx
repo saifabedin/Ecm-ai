@@ -3,41 +3,64 @@ import { apiFetch } from '../utils/api.js';
 
 const AuthContext = createContext(null);
 
-export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
+function readSavedUser() {
+  try {
     const saved = localStorage.getItem('auth_user');
     return saved ? JSON.parse(saved) : null;
-  });
+  } catch {
+    localStorage.removeItem('auth_user');
+    return null;
+  }
+}
+
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(readSavedUser);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     const token = localStorage.getItem('auth_token');
-    const savedUser = localStorage.getItem('auth_user');
-    if (token && savedUser) {
-      setUser(JSON.parse(savedUser));
+    if (!token) {
+      localStorage.removeItem('auth_user');
+      setUser(null);
+    } else {
+      setUser(readSavedUser());
     }
   }, []);
 
+  const persistSession = (response) => {
+    if (!response?.token || !response?.user) {
+      throw new Error('The server returned an invalid sign-in response');
+    }
+    localStorage.setItem('auth_token', response.token);
+    localStorage.setItem('auth_user', JSON.stringify(response.user));
+    setUser(response.user);
+  };
+
   const login = async (email, password) => {
-    const res = await apiFetch('/auth/login', {
+    const response = await apiFetch('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
-    localStorage.setItem('auth_token', res.data.token);
-    localStorage.setItem('auth_user', JSON.stringify(res.data.user));
-    setUser(res.data.user);
-    return res;
+    persistSession(response);
+    return response;
   };
 
   const register = async (name, email, password) => {
-    const res = await apiFetch('/auth/register', {
+    const response = await apiFetch('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify({ name, email, password }),
     });
-    localStorage.setItem('auth_token', res.data.token);
-    localStorage.setItem('auth_user', JSON.stringify(res.data.user));
-    setUser(res.data.user);
-    return res;
+    persistSession(response);
+    return response;
+  };
+
+  const updateUser = (updates) => {
+    setUser((current) => {
+      if (!current) return current;
+      const next = { ...current, ...updates };
+      localStorage.setItem('auth_user', JSON.stringify(next));
+      return next;
+    });
   };
 
   const logout = () => {
@@ -48,7 +71,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, register, logout, loading }}>
+    <AuthContext.Provider value={{ user, login, register, logout, updateUser, loading }}>
       {children}
     </AuthContext.Provider>
   );

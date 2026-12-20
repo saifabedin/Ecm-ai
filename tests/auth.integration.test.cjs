@@ -1,0 +1,128 @@
+'use strict';
+
+const { before, after, test } = require('node:test');
+const assert = require('node:assert/strict');
+const app = require('../src/app');
+const { pool } = require('../src/config/db');
+
+let server;
+let baseUrl;
+
+before(async () => {
+  server = app.listen(0);
+  await new Promise((resolve, reject) => {
+    server.once('listening', resolve);
+    server.once('error', reject);
+  });
+  baseUrl = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  if (server) {
+    await new Promise((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+    });
+  }
+  if (pool) await pool.end();
+});
+
+async function request(path, { method = 'GET', body, token, brandId } = {}) {
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (brandId) headers['x-brand-id'] = brandId;
+  const response = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  return { status: response.status, body: await response.json() };
+}
+
+test('register, login, onboard, change password and reject invalid credentials', async () => {
+  const email = `phase2-${Date.now()}@example.test`;
+  const password = 'Original-Pass-123!';
+
+  const registration = await request('/api/auth/register', {
+    method: 'POST',
+    body: { name: 'Phase Two Test Workspace', email, password }
+  });
+  assert.equal(registration.status, 201);
+  assert.ok(registration.body.token);
+  assert.ok(registration.body.user.brand_id);
+  assert.equal(registration.body.user.onboarding_complete, false);
+
+  const wrongPassword = await request('/api/auth/login', {
+    method: 'POST',
+    body: { email, password: 'Wrong-Pass-123!' }
+  });
+  assert.equal(wrongPassword.status, 401);
+
+  const login = await request('/api/auth/login', {
+    method: 'POST',
+    body: { email, password }
+  });
+  assert.equal(login.status, 200);
+  assert.ok(login.body.token);
+  assert.equal(login.body.user.brand_id, registration.body.user.brand_id);
+
+  const brandId = login.body.user.brand_id;
+  const niche = await request('/api/onboarding/niche', {
+    method: 'POST',
+    token: login.body.token,
+    brandId,
+    body: { niche: 'dental', business_name: 'Phase Two Dental' }
+  });
+  assert.equal(niche.status, 200);
+
+  const connections = await request('/api/onboarding/connections', {
+    method: 'POST',
+    token: login.body.token,
+    brandId,
+    body: { whatsapp_number: '+919876543210', cal_link: 'https://cal.com/phase-two' }
+  });
+  assert.equal(connections.status, 200);
+
+  const complete = await request('/api/onboarding/complete', {
+    method: 'POST',
+    token: login.body.token,
+    brandId
+  });
+  assert.equal(complete.status, 200);
+  assert.equal(complete.body.onboarding_complete, true);
+
+  const passwordChange = await request('/api/auth/change-password', {
+    method: 'POST',
+    token: login.body.token,
+    body: { currentPassword: password, newPassword: 'New-Password-456!' }
+  });
+  assert.equal(passwordChange.status, 200);
+
+  const newLogin = await request('/api/auth/login', {
+    method: 'POST',
+    body: { email, password: 'New-Password-456!' }
+  });
+  assert.equal(newLogin.status, 200);
+});
+
+test('a user cannot submit onboarding changes for another brand', async () => {
+  const suffix = Date.now();
+  const first = await request('/api/auth/register', {
+    method: 'POST',
+    body: { name: 'Workspace A', email: `workspace-a-${suffix}@example.test`, password: 'Workspace-A-123!' }
+  });
+  const second = await request('/api/auth/register', {
+    method: 'POST',
+    body: { name: 'Workspace B', email: `workspace-b-${suffix}@example.test`, password: 'Workspace-B-123!' }
+  });
+
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 201);
+  const crossBrand = await request('/api/onboarding/niche', {
+    method: 'POST',
+    token: first.body.token,
+    brandId: second.body.user.brand_id,
+    body: { niche: 'agency', business_name: 'Unauthorized update' }
+  });
+  assert.equal(crossBrand.status, 403);
+});

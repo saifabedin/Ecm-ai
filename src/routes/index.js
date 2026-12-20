@@ -1,5 +1,6 @@
 const { Router } = require('express');
 const authRoutes = require('./auth');
+const onboardingRoutes = require('./onboarding');
 const commandRoutes = require('./command');
 
 // Engine routes
@@ -23,6 +24,7 @@ const router = Router();
 
 // ─── Auth (Level 0 — no brand_id required) ───────────────────────────────────
 router.use('/auth', authRoutes);
+router.use('/onboarding', onboardingRoutes);
 
 // ─── Command Layer (Level 1+) ─────────────────────────────────────────────────
 router.use('/command', commandRoutes);

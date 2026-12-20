@@ -19,7 +19,9 @@ if (!connString) {
 
 const pool = new Pool({
   connectionString: connString,
-  ssl: { rejectUnauthorized: false },
+  ssl: process.env.DB_SSL === 'true' || (process.env.NODE_ENV === 'production' && process.env.DB_SSL !== 'false')
+    ? { rejectUnauthorized: false }
+    : false,
   max: 1,
   connectionTimeoutMillis: 10000
 });
