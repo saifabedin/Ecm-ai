@@ -16,7 +16,6 @@
     "test:watch": "node --test --watch 'tests/**/*.test.cjs'",
     "lint": "npx --yes --package eslint@8.57.1 eslint src/ backend/ --ignore-pattern node_modules --ignore-pattern frontend",
     "lint:fix": "npx --yes --package eslint@8.57.1 eslint src/ backend/ --fix --ignore-pattern node_modules",
-    "typecheck": "npx --yes --package typescript@5.3.3 tsc --noEmit",
     "clean": "rm -rf dist build",
     "health": "curl -fsS http://localhost:${PORT:-4000}/health",
     "deploy": "bash scripts/deploy.sh",
@@ -24,7 +23,8 @@
     "providers:health": "curl -fsS http://localhost:${PORT:-4000}/api/providers/health",
     "docker:build": "docker compose build",
     "docker:up": "docker compose up -d",
-    "docker:down": "docker compose down"
+    "docker:down": "docker compose down",
+    "check:syntax": "node scripts/check-syntax.cjs"
   },
   "engines": {
     "node": ">=22.0.0"
