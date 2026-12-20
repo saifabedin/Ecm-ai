@@ -2,6 +2,7 @@
 
 const { before, after, test } = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const app = require('../src/app');
 const { pool } = require('../src/config/db');
 
@@ -125,4 +126,28 @@ test('a user cannot submit onboarding changes for another brand', async () => {
     body: { niche: 'agency', business_name: 'Unauthorized update' }
   });
   assert.equal(crossBrand.status, 403);
+});
+
+test('legacy scrypt seed credentials are accepted and upgraded to bcrypt', async () => {
+  const email = `legacy-${Date.now()}@example.test`;
+  const password = 'Legacy-Seed-123!';
+  const salt = crypto.randomBytes(16).toString('hex');
+  const digest = crypto.scryptSync(password, salt, 64).toString('hex');
+  const brand = await pool.query(
+    'INSERT INTO brands (name, business_name) VALUES ($1, $1) RETURNING brand_id',
+    ['Legacy Seed Workspace']
+  );
+  await pool.query(
+    "INSERT INTO users (brand_id, email, password_hash, role) VALUES ($1, $2, $3, 'admin')",
+    [brand.rows[0].brand_id, email, `scrypt:${salt}:${digest}`]
+  );
+
+  const login = await request('/api/auth/login', {
+    method: 'POST',
+    body: { email, password }
+  });
+  assert.equal(login.status, 200);
+
+  const stored = await pool.query('SELECT password_hash FROM users WHERE email = $1', [email]);
+  assert.match(stored.rows[0].password_hash, /^\$2[aby]\$/);
 });

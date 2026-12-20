@@ -63,10 +63,11 @@ function publicUser(row) {
 }
 
 router.post('/register', authRateLimiter, async (req, res, next) => {
-  const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-  const suppliedName = req.body.brand_name || req.body.name;
+  const body = req.body || {};
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const suppliedName = body.brand_name || body.name;
   const brandName = typeof suppliedName === 'string' ? suppliedName.trim() : '';
-  const password = req.body.password;
+  const password = body.password;
 
   if (!email || !EMAIL_RE.test(email) || email.length > 254) {
     return next(createError('VALIDATION_ERROR', 'A valid email address is required', 400));
@@ -171,7 +172,7 @@ router.post('/login', authRateLimiter, async (req, res, next) => {
 });
 
 router.post('/change-password', authenticateJWT, async (req, res, next) => {
-  const { currentPassword, newPassword } = req.body;
+  const { currentPassword, newPassword } = req.body || {};
   if (!currentPassword || !validatePassword(newPassword)) {
     return next(createError('VALIDATION_ERROR', 'Current password and a new password of 8–128 characters are required', 400));
   }

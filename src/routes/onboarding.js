@@ -12,7 +12,7 @@ const ALLOWED_NICHES = new Set(['dental', 'real_estate', 'agency', 'general']);
 router.use(authenticateJWT, requireBrandId, verifyBrandOwnership);
 
 router.post('/niche', async (req, res, next) => {
-  const { niche, business_name } = req.body;
+  const { niche, business_name } = req.body || {};
   if (!ALLOWED_NICHES.has(niche) || typeof business_name !== 'string' ||
       !business_name.trim() || business_name.trim().length > 255) {
     return next(createError('VALIDATION_ERROR', 'A supported niche and business name are required', 400));
@@ -30,8 +30,9 @@ router.post('/niche', async (req, res, next) => {
 });
 
 router.post('/connections', async (req, res, next) => {
-  const whatsapp = typeof req.body.whatsapp_number === 'string' ? req.body.whatsapp_number.trim() : '';
-  const calLink = typeof req.body.cal_link === 'string' ? req.body.cal_link.trim() : '';
+  const body = req.body || {};
+  const whatsapp = typeof body.whatsapp_number === 'string' ? body.whatsapp_number.trim() : '';
+  const calLink = typeof body.cal_link === 'string' ? body.cal_link.trim() : '';
   if (whatsapp.length > 50 || calLink.length > 2048) {
     return next(createError('VALIDATION_ERROR', 'Connection details exceed the allowed length', 400));
   }
