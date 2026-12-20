@@ -1,4 +1,8 @@
+const fs = require('fs');
 const path = require('path');
+
+const logsDir = path.join(__dirname, 'logs');
+fs.mkdirSync(logsDir, { recursive: true });
 
 module.exports = {
   apps: [
@@ -20,8 +24,8 @@ module.exports = {
         PORT: 4000
       },
       log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
-      error_file: path.join(__dirname, 'logs/error.log'),
-      out_file: path.join(__dirname, 'logs/out.log'),
+      error_file: path.join(logsDir, 'error.log'),
+      out_file: path.join(logsDir, 'out.log'),
       merge_logs: true
     }
   ]
