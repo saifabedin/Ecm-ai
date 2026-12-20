@@ -1,13 +1,9 @@
 const { Queue } = require('bullmq');
-const IORedis = require('ioredis');
+const { createRedisConnection } = require('../config/redis.cjs');
 const { getJobTimeout, TIMEOUTS } = require('../config/timeouts.cjs');
 const logger = require('../utils/logger.cjs');
 
-const connection = new IORedis({
-  host: process.env.REDIS_HOST || 'localhost',
-  port: process.env.REDIS_PORT || 6379,
-  maxRetriesPerRequest: null,
-});
+const connection = createRedisConnection();
 
 const aiJobsQueue = new Queue('ai-jobs', {
   connection,
