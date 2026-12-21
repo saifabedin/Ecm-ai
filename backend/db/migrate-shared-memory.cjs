@@ -21,7 +21,7 @@ async function migrateSharedMemory() {
     if (existing.rows.length) {
       const columns = new Set(existing.rows.map(row => row.column_name));
       if (!columns.has('tenant_id')) throw new Error('Blocked shared-memory migration: existing table has no tenant_id column.');
-      const globalRows = await pool.query("SELECT COUNT(*)::int AS count FROM shared_memory WHERE tenant_id IS NULL OR tenant_id = 'global'");
+      const globalRows = await pool.query("SELECT COUNT(*)::int AS count FROM shared_memory WHERE tenant_id IS NULL OR tenant_id::text = 'global'");
       if (globalRows.rows[0].count > 0) {
         throw new Error('Blocked shared-memory migration: existing rows have global/null tenant ownership. Backfill from trusted ownership evidence before continuing.');
       }
@@ -54,6 +54,8 @@ async function migrateSharedMemory() {
         updated_at TIMESTAMPTZ DEFAULT NOW()
       );
     `);
+
+    await pool.query(`ALTER TABLE shared_memory ALTER COLUMN tenant_id DROP DEFAULT;`);
 
     // Create indexes
     await pool.query(`
