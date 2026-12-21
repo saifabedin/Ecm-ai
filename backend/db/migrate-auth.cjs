@@ -13,6 +13,21 @@ async function migrateAuth() {
   }
 
   try {
+    // Preflight before any DDL: never let the integer tenant migration
+    // partially mutate the active UUID brand/user schema.
+    const userColumns = await pool.query(`
+      SELECT column_name FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'users'
+    `);
+    if (userColumns.rows.length) {
+      const columns = new Set(userColumns.rows.map(row => row.column_name));
+      if (!columns.has('id') || !columns.has('tenant_id') || columns.has('user_id') || columns.has('brand_id')) {
+        throw new Error('Blocked legacy auth migration: public.users is not the integer id/tenant_id schema. Inspect and reconcile the live schema before migrating.');
+      }
+      const tenantExists = await pool.query(`SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'tenants')`);
+      if (!tenantExists.rows[0].exists) throw new Error('Blocked legacy auth migration: users exists without the expected tenants table.');
+    }
+
     console.log("🔄 Running auth database migration...");
 
     // Check if tenants table exists
