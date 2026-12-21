@@ -118,7 +118,7 @@ logger.info(`[Worker] EXIT processJob jobId=${jobId} success=${result.success}`,
 const alreadyCaptured = await isJobCaptured(jobId);
 if (!alreadyCaptured) {
   try {
-    const tenantId = data.tenant_id || 'default';
+    const tenantId = data.tenant_id;
     await captureJobToVault(jobId, jobType, result, tenantId);
     for (const [engineId, engineResult] of Object.entries(result.engineResults || {})) {
       await captureAgentToVault(engineId, jobId, engineResult, tenantId);
