@@ -98,6 +98,12 @@ logger.info(`[Orchestrator] Job queued successfully`, {
 async function getJobResult(req, res) {
   const { jobId } = req.params;
   const correlationId = req.correlationId || `corr_${Date.now()}`;
+  let tenantId;
+  try {
+    tenantId = requireTenantId(req.user?.tenant_id);
+  } catch (_error) {
+    return res.status(403).json({ success: false, error: 'Verified tenant context required' });
+  }
 
   logger.info(`[Orchestrator] ENTER getJobResult for jobId=${jobId}`, {
     jobId,
@@ -106,7 +112,7 @@ async function getJobResult(req, res) {
   });
 
   try {
-    const result = await getJobStatus(jobId);
+    const result = await getJobStatus(jobId, tenantId);
 
     if (!result.success) {
       logger.warn(`[Orchestrator] Job not found: ${jobId}`, {
