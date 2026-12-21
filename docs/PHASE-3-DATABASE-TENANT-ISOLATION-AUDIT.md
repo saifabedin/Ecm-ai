@@ -213,3 +213,34 @@ The audit is still not exhaustive for all historical code paths and production r
 
 - `backend/db/migrate.cjs` no longer creates `logs.tenant_id` with a synthetic `default` value. Its preflight blocks an existing logs tenant default and refuses to proceed when existing log rows have null/global/default ownership.
 - `backend/db/migrate-analytics.cjs` is blocked from running while analytics tables lack tenant ownership and composite identity. This prevents a migration from creating or perpetuating synthetic default-tenant analytics data.
+
+
+## Repository-wide DB/runtime and queue inventory follow-up (2026-12-22)
+
+Read-only source searches covered PostgreSQL pool constructors, BullMQ queue/worker constructors, migration entrypoints, and deployment manifests.
+
+### Runtime topology and connection paths
+- PM2 defines `server.js` (active API) and `backend/queues/worker.cjs` (worker).
+- `docker-compose.yml` additionally defines an `mcp` service. The checked-in `backend/mcp/server.cjs` is an API-key-protected placeholder endpoint and creates no PostgreSQL pool. Its presence in Compose does not prove it ran on the deleted VPS.
+- Runtime API pool: `src/config/db.js` uses `DATABASE_URL`; SSL behavior depends on `DB_SSL` and `NODE_ENV`.
+- Runtime worker pool: `backend/db/client.cjs` independently uses `DATABASE_URL` with different SSL verification behavior. This duplicated runtime pool/configuration remains a P1 architecture item.
+- Active migration CLI: `src/database/migrate.js` prefers `NEON_DATABASE_URL`, falls back to `DATABASE_URL`, and creates its own pool.
+- Seed CLI: `src/database/seed.js` also prefers `NEON_DATABASE_URL`, refuses `NODE_ENV=production`, and creates its own pool.
+- Legacy migration CLI: `backend/db/migrate.cjs` uses the legacy worker client and preflights for integer `users(id, tenant_id)` / `tenants(id)` before DDL. Analytics migration remains blocked.
+- Additional maintenance scripts create their own pools; they are not package start or PM2 processes and must not be assumed to have run in production.
+- Repository source cannot establish which historical service topology or environment was actually deployed, nor the exact Neon project/branch/database. The deleted VPS prevents runtime confirmation.
+
+### Destructive maintenance script risk fixed
+- `backend/fix-db.js` previously created a PostgreSQL pool and immediately ran `DROP TABLE IF EXISTS users CASCADE` and `DROP TABLE IF EXISTS tenants CASCADE` when invoked, without environment or target checks.
+- Commit `4f8b90ce00873dba814d9a854b61116750247517` makes the file inert on import and blocks execution unless `NODE_ENV=development`, `ALLOW_DESTRUCTIVE_DB_REPAIR=true`, and `DATABASE_URL` resolves to loopback (`localhost`, `127.0.0.1`, or `::1`). Pool creation happens only after the guard.
+- Commit `d30d9af4bc84dbab345c2f70adeff79092995f6d` adds regression tests proving production, remote PostgreSQL, and missing explicit opt-in are rejected before connecting.
+
+### Queue inventory
+- Two BullMQ Queue constructors were found: `backend/queues/jobQueue.cjs` and `backend/engines/engine9-delayed-jobs.cjs`.
+- The standard orchestrator is the only `addJob()` caller found; it requires verified request tenant context and includes `tenant_id` in the job envelope.
+- Engine 9 uses a separate `ai-jobs` Queue/Redis connection and validates `input.tenant_id` before enqueueing; its payload carries that validated tenant.
+- One BullMQ Worker constructor was found in `backend/queues/worker.cjs`. Worker persistence paths have tenant checks, but the production caller/runtime mapping remains unverified.
+- The duplicate Engine 9 queue/Redis connection is a reliability/configuration concern for P1, not evidence of production ownership; no change was made in this P0 pass.
+
+### Disposition
+The destructive helper is now guarded with regression coverage. This source inventory narrows known connection and queue paths but cannot establish historical production environment values, deployed service set, or Neon target. P0 remains OPEN. No production database was contacted or modified; no production migration, deployment, or merge occurred.
