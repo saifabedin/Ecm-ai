@@ -1,0 +1,55 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const jwt = require('jsonwebtoken');
+
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'tenant-isolation-test-secret';
+const { verifyToken } = require('../backend/middleware/auth.cjs');
+const sharedMemory = require('../backend/db/shared-memory.cjs');
+
+function runAuth(token) {
+  const req = { headers: { authorization: `Bearer ${token}` }, path: '/test' };
+  const res = {
+    statusCode: 200,
+    body: null,
+    status(code) { this.statusCode = code; return this; },
+    json(body) { this.body = body; return this; },
+  };
+  let nextCalled = false;
+  verifyToken(req, res, () => { nextCalled = true; });
+  return { req, res, nextCalled };
+}
+
+test('legacy middleware rejects UUID-brand JWTs without tenant_id', () => {
+  const token = jwt.sign({ user_id: 'user-uuid', brand_id: 'brand-uuid', role: 'admin' }, process.env.JWT_SECRET);
+  const result = runAuth(token);
+  assert.equal(result.nextCalled, false);
+  assert.equal(result.res.statusCode, 403);
+  assert.match(result.res.body.error, /tenant-scoped/i);
+});
+
+test('legacy middleware attaches only verified tenant identity', () => {
+  const token = jwt.sign({ user_id: 'legacy-user', tenant_id: 42, role: 'user' }, process.env.JWT_SECRET);
+  const result = runAuth(token);
+  assert.equal(result.nextCalled, true);
+  assert.equal(result.req.user.tenant_id, 42);
+});
+
+test('shared-memory reads fail closed without an explicit tenant', async () => {
+  await assert.rejects(sharedMemory.readMemory('memory-id'), /tenant context/i);
+  await assert.rejects(sharedMemory.listMemory({}), /tenant context/i);
+  await assert.rejects(sharedMemory.searchMemory('secret query'), /tenant context/i);
+  await assert.rejects(sharedMemory.citeMemory('memory-id'), /tenant context/i);
+  await assert.rejects(sharedMemory.getReferences('memory-id'), /tenant context/i);
+  await assert.rejects(sharedMemory.getStats(), /tenant context/i);
+  await assert.rejects(sharedMemory.listConflicts({}), /tenant context/i);
+  await assert.rejects(sharedMemory.scoreRelevance('memory-id', 'query'), /tenant context/i);
+  await assert.rejects(sharedMemory.resolveConflict('conflict-id', 'resolution', 'user'), /tenant context/i);
+});
+
+test('shared-memory never treats the global sentinel as a tenant', async () => {
+  await assert.rejects(sharedMemory.listMemory({ tenantId: 'global' }), /tenant context/i);
+  await assert.rejects(sharedMemory.searchMemory('secret query', { tenantId: 'global' }), /tenant context/i);
+  await assert.rejects(sharedMemory.getStats('global'), /tenant context/i);
+});
