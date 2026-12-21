@@ -21,6 +21,7 @@ const { attachBrandContext } = require('../backend/middleware/brandContext.cjs')
 const { runOrchestrator } = require('../backend/controllers/orchestrator.cjs');
 const draftsController = require('../backend/controllers/drafts.cjs');
 const { PerformanceEngine } = require('../backend/analytics/performance-engine.cjs');
+const { isJobOwnedByTenant } = require('../backend/queues/jobQueue.cjs');
 
 function runAuth(token) {
   const req = { headers: { authorization: `Bearer ${token}` }, path: '/test' };
@@ -209,4 +210,13 @@ test('analytics engine database access remains disabled until tenant-safe schema
   const result = await engine.trackVideoPerformance('video-1', { tenantId: 'tenant-1', views: 1 });
   assert.equal(result.success, false);
   assert.equal(result.error, 'No database');
+});
+
+test('queue job status is visible only to its verified owning tenant', () => {
+  const job = { data: { tenant_id: 'tenant-a', private: 'payload' } };
+  assert.equal(isJobOwnedByTenant(job, 'tenant-a'), true);
+  assert.equal(isJobOwnedByTenant(job, 'tenant-b'), false);
+  assert.equal(isJobOwnedByTenant(job, undefined), false);
+  assert.equal(isJobOwnedByTenant(job, 'global'), false);
+  assert.equal(isJobOwnedByTenant({ data: {} }, 'tenant-a'), false);
 });
