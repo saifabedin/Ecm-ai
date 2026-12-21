@@ -145,3 +145,29 @@ ORDER BY schemaname, tablename, indexname;
 - Tenant isolation tests pass for reads and writes across all covered domains.
 - Migration preflight, rollback/recovery notes, and CI verification are green.
 - No production migration or deployment is performed without explicit approval.
+
+
+---
+
+## P0 remediation status (2026-12-21)
+
+The following P0 source-level mitigations have been committed on `repair/phase-3-db-isolation`:
+
+- Shared-memory read/write/search/reference/citation/conflict/relevance/stat operations now require an explicit tenant identifier; the implicit `global` fallback is rejected.
+- Memory reads, references, conflict queries/updates, and metrics are constrained to records owned by the authenticated tenant.
+- The legacy auth middleware rejects UUID-brand JWTs that do not carry a legacy `tenant_id`; a missing tenant is an authorization failure.
+- Agent-memory routes derive tenant identity only from the verified session, never from request body/query parameters.
+- Agent collaboration/activity APIs that still rely on non-tenant-owned tables are fail-closed or omit those global records.
+- Legacy Galaxy/collaboration and filesystem knowledge-graph APIs are temporarily disabled until their storage is tenant-isolated.
+- Legacy integer-tenant migration entrypoints now perform schema preflight checks and refuse to mutate the active UUID user/brand schema.
+- The shared-memory migration no longer creates a `global` default and refuses to proceed when existing rows have null/global ownership. Tenant-synced vault files are stored under a tenant-specific directory.
+
+### P0 remains open — external schema evidence required
+
+These changes are defensive source-level mitigations, not proof that production data is correctly assigned. The actual Neon schema and existing row ownership are still unknown. Do not re-enable the disabled knowledge/collaboration APIs or run production migrations until the schema-only snapshot in this report has been reviewed and a trusted ownership/backfill plan exists.
+
+### Verification
+
+- CI lint and syntax jobs passed for the initial P0 implementation commits.
+- A first tenant-isolation test run exposed a test-only OpenAI client initialization dependency; the test now supplies a non-used CI placeholder key. The corrected run and latest branch-head CI must be green before P0 source remediation is marked verified.
+- Production DB, `main`, and deployments remain untouched.
