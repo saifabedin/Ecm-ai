@@ -4,13 +4,19 @@ async function logInfo({
   jobId,
   engine,
   status,
-  tenant_id = 'default',
+  tenant_id,
   input = null,
   output = null,
   error = null,
 }) {
   if (!pool) {
     console.log("⚠️ Log skipped (DB disabled)");
+    return;
+  }
+
+  if (tenant_id === undefined || tenant_id === null || tenant_id === '' ||
+      ['global', 'default'].includes(String(tenant_id).toLowerCase())) {
+    console.warn('[Logs] Skipping tenant log without a verified tenant identifier');
     return;
   }
 
@@ -28,7 +34,7 @@ async function logInfo({
   }
 }
 
-async function logJob({ job_id, job_type, status, tenant_id = 'default', input = null, output = null, error = null }) {
+async function logJob({ job_id, job_type, status, tenant_id, input = null, output = null, error = null }) {
   return logInfo({
     jobId: job_id,
     engine: job_type,
