@@ -1,0 +1,148 @@
+# ECM-AI Remediation Roadmap — P0 to P3
+
+**Status:** Planning baseline; implementation must pass each phase gate before moving forward.  
+**Working branch:** `repair/phase-3-db-isolation` for current P0 work. Subsequent phases use dedicated `repair/phase-4-...` branches only after the preceding phase is accepted.  
+**Production policy:** No production DDL, data mutation, deployment, VPS provisioning, DNS change, or merge to `main` without separate explicit approval.
+
+## Operating protocol
+
+For every phase:
+1. **Plan:** define scope, risks, dependencies, and acceptance tests.
+2. **Audit:** inspect code, schema evidence, runtime configuration assumptions, and existing tests before editing.
+3. **Implement:** make the smallest safe changes on a repair branch.
+4. **Verify:** run targeted tests, full test suite, lint, syntax, frontend build, and Docker build where applicable.
+5. **Review:** inspect the diff and security/data-safety implications; update the audit report.
+6. **Gate:** mark PASS only when all criteria are evidenced. If any blocker remains, keep the phase OPEN and fix it before proceeding.
+
+A green CI run is necessary but not sufficient for a phase involving production data ownership or runtime behavior.
+
+## P0 — Contain tenant-isolation and production data risks
+
+**Current status: OPEN — production evidence confirms unresolved blockers.**
+
+### Known facts
+- Production Neon schema is mixed across `public`, `ecm`, `vid`, and `drizzle`.
+- Identity models include integer tenant/user IDs, UUID user/tenant IDs, UUID auth tables, UUID brand IDs, and text/varchar brand identifiers.
+- `public.shared_memory` contains 31 rows; all 31 have `tenant_id = 'global'`.
+- `public.memory` contains 6 rows with six distinct non-NULL tenant IDs and six distinct non-NULL brand IDs.
+- Aggregate cross-tenant reference/conflict checks returned zero, but these do not prove ownership or isolation because shared-memory endpoints all currently carry the same global sentinel.
+- Legacy agent, collaboration, Galaxy, and knowledge-graph paths have been guarded or disabled pending ownership proof.
+- Latest branch-head CI after the audit evidence commit succeeded (run 50787943468).
+
+### Remaining audit tasks
+1. Map every deployed/runtime entrypoint and worker to its DB pool, environment-variable *name*, Neon project/branch/database, schema/search_path, and migration registry. VPS has been deleted; recover this mapping from repository config, deployment manifests, DNS/configuration records, and user-held non-secret metadata. Do not request secret values.
+2. Inspect exact columns, keys, and relationships for identity tables and the six `public.memory` tenant/brand pairs. Use aggregate or redacted outputs; do not expose personal content.
+3. Determine provenance and intended semantics of the 31 global shared-memory rows. Choose only among evidence-backed outcomes: proven platform-global records with explicit global policy, trusted owner mapping, or quarantine/archive. Never guess a tenant.
+4. Build a complete inventory of tenant-sensitive routes and data modules; confirm all unsafe paths fail closed.
+5. Reconcile active UUID-brand API schema, integer-tenant legacy schema, and other production schemas. Select a canonical identity only after runtime and data evidence.
+
+### Implementation tasks (after audit decisions)
+1. Preserve fail-closed guards for legacy paths; add regression tests for every route family and data access function.
+2. Define an explicit global-data model separate from tenant-private data; remove sentinel fallback semantics.
+3. Consolidate DB connection configuration behind one shared pool/configuration contract, with explicit schema/search_path behavior.
+4. Add schema fingerprint/drift preflight and one authoritative migration registry; incompatible migration families must refuse to run.
+5. Add tenant ownership constraints and RLS only after a canonical key and migration plan are approved.
+6. Add a disposable-database migration rehearsal, rollback/forward-recovery notes, and row-count reconciliation.
+
+### P0 PASS criteria
+- Canonical production identity and runtime DB target are documented and evidence-backed.
+- Every production schema/table domain is classified as tenant-private, platform-global, deprecated, or quarantined.
+- Every existing row that must be tenant-owned has trusted ownership; ambiguous global rows are explicitly quarantined or governed by a documented global policy.
+- All reachable tenant-sensitive routes fail closed or are proven tenant-scoped; tests cover cross-tenant reads/writes/references/search/stats.
+- Wrong migration families are blocked by preflight; migration and runtime share one documented connection/search_path contract.
+- Disposable clone migration rehearsal and recovery procedure pass.
+- CI and manual review pass. No production write is required to claim this gate.
+
+## P1 — Canonical database architecture and migration integrity
+
+**Entry condition:** P0 PASS.
+
+### Audit scope
+- All DB pool constructors and environment-variable names.
+- All schema/migration entrypoints, migration ledgers, ordering, transactions, idempotency, and drift checks.
+- Active API and legacy worker/MCP/queue entrypoints and their DB dependencies.
+- Schema contracts and foreign-key/index coverage.
+
+### Planned implementation
+1. Establish one shared database module and remove duplicate pool creation.
+2. Make runtime and migration consume the same explicit connection settings; fail fast on ambiguous/missing configuration.
+3. Establish one migration registry with ordered versions, checksums, transactional behavior where supported, and explicit preflight.
+4. Add schema contract checks for required columns, types, constraints, and indexes; fail rather than silently accept incompatible shapes.
+5. Define database ownership boundaries for API, worker, and MCP processes.
+6. Add integration tests using disposable PostgreSQL/Neon-compatible databases.
+
+### P1 PASS criteria
+- One pool/config contract is used by all active services.
+- One authoritative migration registry exists; legacy entrypoints are removed or explicitly quarantined.
+- Fresh install and upgrade tests pass from supported baseline schemas.
+- Drift tests detect incompatible column types/constraints before DDL.
+- CI and review pass.
+
+## P2 — Application security, authorization, and reliability
+
+**Entry condition:** P1 PASS.
+
+### Audit scope
+- Authentication/session lifecycle, password reset/change, token expiry/rotation, rate limits.
+- Route-level authorization and tenant/brand context propagation.
+- Input validation, output redaction, CORS/CSRF/security headers, webhook verification.
+- Secrets handling, dependency vulnerabilities, logging/PII exposure.
+- Queue/worker/MCP authorization and failure/retry behavior.
+
+### Planned implementation
+1. Build an authorization matrix for every route and role.
+2. Add negative tests for cross-tenant access, privilege escalation, unauthenticated access, and invalid state transitions.
+3. Harden secrets/config validation and remove secret-bearing logs.
+4. Validate webhooks and external callbacks; make retries/idempotency safe.
+5. Review dependency audit results and upgrade in bounded, regression-tested groups.
+6. Add structured safe logging, request correlation, and health/readiness checks.
+
+### P2 PASS criteria
+- Every route has documented authentication and authorization requirements.
+- Security regression tests pass for all sensitive route groups.
+- No known critical/high exploitable issue remains untriaged; accepted exceptions are documented.
+- Logs and errors do not disclose credentials, tokens, or sensitive tenant data.
+- CI and review pass.
+
+## P3 — Product quality, operations, performance, and deployment readiness
+
+**Entry condition:** P2 PASS.
+
+### Audit scope
+- Frontend/backend integration and core user journeys.
+- API latency, query plans, indexes, caching, queue throughput, memory/CPU behavior.
+- Observability, backup/restore, incident response, and cost controls.
+- Container reproducibility, deployment configuration, secrets injection, and rollback.
+- VPS/cloud alternatives and monthly cost envelope; no infrastructure is provisioned during this phase without approval.
+
+### Planned implementation
+1. Add end-to-end smoke tests for signup/login, tenant onboarding, core API workflows, and failure states.
+2. Profile slow endpoints/queries; optimize only with measured evidence.
+3. Add operational dashboards/alerts, backup verification, and documented restore drills.
+4. Produce a deployment runbook and environment-variable inventory without secret values.
+5. Compare low-cost hosting options and estimate recurring cost before recommending provisioning.
+6. Perform a staging deployment only after separate approval; production deployment requires separate approval.
+
+### P3 PASS criteria
+- Critical user journeys pass automated end-to-end tests.
+- Performance targets and resource limits are measured and documented.
+- Backup/restore and rollback drills pass.
+- Deployment runbook and cost estimate are reviewed.
+- Staging/production changes occur only with explicit approval.
+
+## Current next actions
+
+1. Continue P0 only; do not start P1 implementation yet.
+2. Audit repository-wide DB pool and migration entrypoints; compare them with production schema exports.
+3. Audit route inventory and verify the fail-closed state for every legacy tenant-sensitive route.
+4. Prepare narrowly scoped, read-only Neon queries for the six `public.memory` identity mappings and shared-memory provenance; never retrieve content bodies or secrets.
+5. Update the P0 audit report with findings and tests; request only missing external evidence.
+6. After P0 evidence and remediation are complete, run full CI on the exact branch head and perform manual diff/security review.
+
+## Explicitly out of scope until separately approved
+
+- Production UPDATE/DELETE/ALTER/DROP or any migration.
+- Assigning the 31 global shared-memory rows to tenants without trusted provenance.
+- Re-enabling Galaxy/collaboration/knowledge-graph endpoints before isolation proof.
+- Merging any repair branch into `main`.
+- Provisioning a new VPS, changing DNS, or deploying.
