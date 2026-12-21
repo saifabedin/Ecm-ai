@@ -118,10 +118,10 @@ logger.info(`[Worker] EXIT processJob jobId=${jobId} success=${result.success}`,
 });
 
 // Autonomous Knowledge Capture (idempotent via jobId hash guard)
-const alreadyCaptured = await isJobCaptured(jobId);
+const tenantId = data.tenant_id;
+const alreadyCaptured = await isJobCaptured(jobId, tenantId);
 if (!alreadyCaptured) {
   try {
-    const tenantId = data.tenant_id;
     await captureJobToVault(jobId, jobType, result, tenantId);
     for (const [engineId, engineResult] of Object.entries(result.engineResults || {})) {
       await captureAgentToVault(engineId, jobId, engineResult, tenantId);
@@ -129,7 +129,7 @@ if (!alreadyCaptured) {
     if (!result.success && result.error) {
       await captureErrorToVault(jobId, result.error, jobType, tenantId);
     }
-    await markJobCaptured(jobId);
+    await markJobCaptured(jobId, tenantId);
   } catch (captureErr) {
     logger.error(`[Worker] Knowledge capture failed for ${jobId}: ${captureErr.message}`, {
       jobId,
