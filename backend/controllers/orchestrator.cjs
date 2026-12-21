@@ -1,6 +1,5 @@
 const { addJob, getJobStatus } = require('../queues/jobQueue.cjs');
 const logger = require('../utils/logger.cjs');
-const { captureDecisionToVault } = require('../scripts/capture-automations.cjs');
 
 // SECURITY: allowlist of supported job types — reject unknown values early.
 const ALLOWED_JOB_TYPES = new Set([
@@ -61,15 +60,8 @@ async function runOrchestrator(req, res) {
       });
     }
 
-    if ((req.body.context || '').toLowerCase().includes('architecture')) {
-  captureDecisionToVault(
-    `Job Queued: ${jobType}`,
-    `Queued job ${jobId} of type ${jobType} via orchestrator.`,
-    'medium'
-  );
-}
-
-logger.info(`[Orchestrator] Job queued successfully`, {
+    // Global vault capture is disabled until it can persist verified tenant ownership.
+    logger.info(`[Orchestrator] Job queued successfully`, {
       jobId: queueResult.jobId,
       correlationId,
       metadata: { function: 'runOrchestrator', type: 'queued' },
