@@ -2,6 +2,7 @@ const { Queue } = require('bullmq');
 const { createRedisConnection } = require('../config/redis.cjs');
 const { getJobTimeout, TIMEOUTS } = require('../config/timeouts.cjs');
 const logger = require('../utils/logger.cjs');
+const { requireTenantId } = require('../utils/tenantContext.cjs');
 
 const connection = createRedisConnection();
 
@@ -25,7 +26,7 @@ const aiJobsQueue = new Queue('ai-jobs', {
 });
 
 async function addJob(jobType, data) {
-  const jobId = data.jobId || `job_${Date.now()}`;
+  const jobId = data?.jobId || `job_${Date.now()}`;
 
   logger.info(`[JobQueue] ENTER addJob jobType=${jobType}`, {
     jobId,
@@ -33,9 +34,13 @@ async function addJob(jobType, data) {
   });
 
   try {
+    // Every producer must attach an explicit tenant before enqueueing. This
+    // central guard protects callers beyond the HTTP orchestrator as well.
+    const tenantId = requireTenantId(data?.tenant_id);
+    const tenantScopedData = { ...data, tenant_id: tenantId };
     const jobTimeout = getJobTimeout(jobType);
 
-    const job = await aiJobsQueue.add(jobType, data, {
+    const job = await aiJobsQueue.add(jobType, tenantScopedData, {
       jobId: data.jobId || `job_${Date.now()}`,
       timeout: jobTimeout,
     });
