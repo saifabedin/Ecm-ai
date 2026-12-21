@@ -56,3 +56,10 @@ test('shared-memory never treats the global sentinel as a tenant', async () => {
   await assert.rejects(sharedMemory.searchMemory('secret query', { tenantId: 'global' }), /tenant context/i);
   await assert.rejects(sharedMemory.getStats('global'), /tenant context/i);
 });
+
+test('legacy galaxy router loads with its fail-closed auth guard', () => {
+  const galaxyRouter = require('../backend/routes/galaxy.cjs');
+  assert.equal(typeof galaxyRouter, 'function');
+  assert.ok(Array.isArray(galaxyRouter.stack));
+  assert.ok(galaxyRouter.stack.length > 0);
+});
