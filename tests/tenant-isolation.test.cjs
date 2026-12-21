@@ -5,6 +5,9 @@ const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'tenant-isolation-test-secret';
+// The shared-memory module constructs its embedding client at import time; no
+// network calls are made by these fail-closed tests.
+process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || 'ci-placeholder-not-used';
 const { verifyToken } = require('../backend/middleware/auth.cjs');
 const sharedMemory = require('../backend/db/shared-memory.cjs');
 
