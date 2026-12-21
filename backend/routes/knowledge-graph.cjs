@@ -85,7 +85,9 @@ function buildGraph() {
   };
 }
 
-router.get('/knowledge-graph', verifyToken, (req, res) => {
+router.get('/knowledge-graph', verifyToken, (_req, res) => {
+  return res.status(503).json({ success: false, error: 'Knowledge graph is temporarily unavailable pending tenant-isolated vault storage' });
+  /*
 try {
 const data = buildGraph();
 res.json({
@@ -96,6 +98,7 @@ linkCount: data.links.length,
 } catch (err) {
 res.status(500).json({ error: err.message });
 }
+  */
 });
 
 module.exports = router;
