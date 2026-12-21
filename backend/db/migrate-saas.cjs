@@ -10,6 +10,21 @@ async function migrateSaas() {
     console.log('⚠️ Database disabled - skipping migration');
     return;
   }
+  // Refuse incompatible UUID brand/user databases before opening a DDL transaction.
+  const schema = await pool.query(`
+    SELECT table_name, column_name FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name IN ('users', 'tenants')
+  `);
+  const byTable = new Map();
+  for (const row of schema.rows) {
+    if (!byTable.has(row.table_name)) byTable.set(row.table_name, new Set());
+    byTable.get(row.table_name).add(row.column_name);
+  }
+  const users = byTable.get('users');
+  const tenants = byTable.get('tenants');
+  if (!users || !users.has('id') || !users.has('tenant_id') || users.has('user_id') || users.has('brand_id') || !tenants || !tenants.has('id')) {
+    throw new Error('Blocked legacy SaaS migration: expected integer users(id, tenant_id) and tenants(id) schema. Inspect and reconcile the live schema before migrating.');
+  }
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
