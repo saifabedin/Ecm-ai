@@ -145,3 +145,38 @@ P0 cannot be closed yet. Production evidence confirms a mixed identity/schema la
 - No production data, schema, or migration was changed during this audit.
 - `main` and production deployment remain untouched.
 - Do not re-enable tenant-sensitive legacy endpoints or run migrations until P0 exit criteria are met.
+
+
+## Additional P0 source audit and remediation (2026-12-21)
+
+A deeper review of the worker and legacy data modules found additional unscoped persistence paths. The following defensive changes have now been committed on this repair branch:
+
+1. **Legacy Galaxy router module-load failure:** the fail-closed router guard referenced `verifyToken` before its `const` declaration, which could throw a temporal-dead-zone `ReferenceError` when imported. Import order is corrected and a regression test verifies the router loads.
+2. **Worker knowledge vault collisions:** job/agent/error captures previously wrote to shared type-based paths without tenant directory isolation (and could overwrite another tenant's note). Captures now require an explicit non-sentinel tenant identifier, write beneath `vault/tenants/<tenant>/...`, and include record identifiers in filenames. Intentionally platform-level decision/automation registry notes use a separate explicit `platform` directory.
+3. **Unscoped worker log fallback:** `backend/db/logs.cjs` no longer assigns the `default` tenant. Log writes without a verified tenant ID, or with `global/default` sentinels, are skipped.
+4. **Unowned `agent_runs` table:** `backend/db/memory.cjs` no longer writes job input/output into this table because the production schema evidence does not establish tenant ownership for it. The function returns an explicit skipped result. Tenant-aware memory reads/writes reject missing, `global`, and `default` identifiers; vault paths are tenant-specific.
+5. **Unscoped vector search:** `backend/db/semantic_search.cjs` now requires a verified tenant identifier and includes `tenant_id` in the vector search predicate. Missing or sentinel tenant identifiers are rejected.
+6. **Active UUID migration preflight:** `src/database/migrate.js` now inspects existing `users` and `brands` columns/types before starting DDL. It refuses to apply the UUID-brand migration when an existing users/brands shape is incompatible. The preflight is exported for isolated tests.
+
+### Runtime topology observations
+
+- The repository's PM2 ecosystem file starts `server.js` (the active `src/app.js` API) and `backend/queues/worker.cjs`.
+- `backend/api-server.cjs` is not listed as a PM2 process and is not the package's `start` entrypoint; its presence alone does not prove it was deployed.
+- The active API uses `src/config/db.js` and `DATABASE_URL`; `src/database/migrate.js` prefers `NEON_DATABASE_URL` and falls back to `DATABASE_URL`; the legacy worker's `backend/db/client.cjs` creates a separate pool from `DATABASE_URL` with different SSL behavior.
+- The worker job envelope carries `tenant_id`, while legacy engine memory uses a `brandId` field and engine 1 can synthesize a `default-brand-<timestamp>` value if missing. These are not proven to be the same canonical identity. No mapping is inferred.
+- The old VPS has been deleted, so its actual environment values and running process state cannot be inspected. Do not infer its production DB target from PM2 or repository defaults.
+
+### New tests added; CI status
+
+Regression tests now cover legacy Galaxy module loading, unscoped worker vault capture, unscoped logs/memory behavior, semantic search tenant requirements, and active migration preflight behavior. The CI runs triggered by these latest commits were still running at the time of this report update; the exact branch-head run must be checked before calling the source remediation verified.
+
+### P0 remains OPEN
+
+The additional source fixes reduce fail-open and cross-tenant persistence paths, but do not resolve:
+- Which identity (UUID brand, integer tenant, or another model) is canonical for the production runtime and worker.
+- Which Neon project/branch/schema the deleted VPS used at runtime.
+- Whether the six `public.memory` tenant/brand pairs correspond to the chosen canonical identity.
+- Whether the 31 `public.shared_memory` rows are intentionally platform-global, have trusted historical ownership, or must be quarantined.
+- Whether all worker queue producers attach a trusted tenant identity and whether every legacy data module/callsite has been accounted for.
+
+Do not run production DDL, backfill, or deployment. P0 must remain open until the remaining evidence and ownership decisions are resolved.
