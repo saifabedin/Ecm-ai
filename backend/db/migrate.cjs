@@ -13,6 +13,23 @@ async function migrate() {
   }
 
   try {
+    // These legacy tables reference integer users/tenants. Check the full
+    // prerequisite shape before issuing any DDL to avoid partial schema damage.
+    const schema = await pool.query(`
+      SELECT table_name, column_name FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name IN ('users', 'tenants')
+    `);
+    const columns = new Map();
+    for (const row of schema.rows) {
+      if (!columns.has(row.table_name)) columns.set(row.table_name, new Set());
+      columns.get(row.table_name).add(row.column_name);
+    }
+    const users = columns.get('users');
+    const tenants = columns.get('tenants');
+    if (!users || !users.has('id') || !users.has('tenant_id') || users.has('user_id') || users.has('brand_id') || !tenants || !tenants.has('id')) {
+      throw new Error('Blocked legacy migration: expected integer users(id, tenant_id) and tenants(id) schema. Inspect and reconcile the live schema before migrating.');
+    }
+
     console.log("🔄 Running database migration...");
 
     // Create agent_runs table
