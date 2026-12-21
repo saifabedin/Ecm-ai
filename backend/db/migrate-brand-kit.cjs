@@ -12,6 +12,14 @@ async function migrateBrandKit() {
   }
 
   try {
+    const tenantSchema = await pool.query(`
+      SELECT column_name FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'tenants'
+    `);
+    if (!tenantSchema.rows.some(row => row.column_name === 'id')) {
+      throw new Error('Blocked BrandKit migration: expected integer tenants(id) schema.');
+    }
+
     console.log("[BrandKit] Running brand_kits table migration...");
 
     await pool.query(`
