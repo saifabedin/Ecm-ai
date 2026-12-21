@@ -237,13 +237,54 @@ const steps = [
 
 ];
 
+// ─── Schema preflight ─────────────────────────────────────────────────────────
+
+async function assertCompatibleSchema(client) {
+  const result = await client.query(`
+    SELECT table_name, column_name, data_type
+    FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name IN ('users', 'brands')
+  `);
+  const tables = new Map();
+  for (const row of result.rows) {
+    if (!tables.has(row.table_name)) tables.set(row.table_name, new Map());
+    tables.get(row.table_name).set(row.column_name, row.data_type);
+  }
+
+  const users = tables.get('users');
+  const brands = tables.get('brands');
+
+  if (users) {
+    if (users.get('user_id') !== 'uuid' || users.get('brand_id') !== 'uuid') {
+      throw new Error(
+        'Blocked active UUID-brand migration: existing users table is not users(user_id UUID, brand_id UUID). Reconcile the production schema before running DDL.'
+      );
+    }
+    if (!brands || brands.get('brand_id') !== 'uuid') {
+      throw new Error(
+        'Blocked active UUID-brand migration: existing users table has no compatible brands(brand_id UUID) anchor.'
+      );
+    }
+  }
+
+  if (brands && brands.get('brand_id') !== 'uuid') {
+    throw new Error(
+      'Blocked active UUID-brand migration: existing brands table does not use brand_id UUID.'
+    );
+  }
+}
+
 // ─── Runner ───────────────────────────────────────────────────────────────────
+
 
 async function migrate() {
   const client = await pool.connect();
   console.log('[migrate] Connected to Neon (direct). Running migrations...\n');
 
   try {
+    // Validate existing identity tables before any DDL.
+    await assertCompatibleSchema(client);
     await client.query('BEGIN');
 
     for (const step of steps) {
@@ -266,4 +307,6 @@ async function migrate() {
   }
 }
 
-migrate();
+if (require.main === module) migrate();
+
+module.exports = { migrate, assertCompatibleSchema };
