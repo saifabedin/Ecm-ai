@@ -5,6 +5,7 @@ const pool = require('./client.cjs');
 
 async function migrateGalaxy() {
   if (!pool) { console.log("⚠️ DB disabled"); return; }
+  throw new Error('Blocked legacy Galaxy migration: it creates global tables without tenant ownership. Apply a reviewed tenant-aware migration and data backfill plan before running this migration.');
   try {
     console.log("🔄 Galaxy + Collaboration + Lessons migration...");
 
