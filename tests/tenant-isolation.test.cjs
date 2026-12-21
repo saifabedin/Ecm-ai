@@ -22,6 +22,7 @@ const { runOrchestrator } = require('../backend/controllers/orchestrator.cjs');
 const draftsController = require('../backend/controllers/drafts.cjs');
 const { PerformanceEngine } = require('../backend/analytics/performance-engine.cjs');
 const { isJobOwnedByTenant } = require('../backend/queues/jobQueue.cjs');
+const { getJobCapturePath, getRecentCapturedJobIds } = require('../backend/scripts/knowledge-brain-helper.cjs');
 
 function runAuth(token) {
   const req = { headers: { authorization: `Bearer ${token}` }, path: '/test' };
@@ -219,4 +220,15 @@ test('queue job status is visible only to its verified owning tenant', () => {
   assert.equal(isJobOwnedByTenant(job, undefined), false);
   assert.equal(isJobOwnedByTenant(job, 'global'), false);
   assert.equal(isJobOwnedByTenant({ data: {} }, 'tenant-a'), false);
+});
+
+
+test('knowledge capture state requires verified tenant and safe job identifiers', async () => {
+  assert.throws(() => getJobCapturePath('job-1'), /tenant identifier/i);
+  assert.throws(() => getJobCapturePath('job-1', 'global'), /tenant identifier/i);
+  assert.throws(() => getJobCapturePath('../outside', 'tenant-a'), /invalid job identifier/i);
+  assert.throws(() => getJobCapturePath('job/../../outside', 'tenant-a'), /invalid job identifier/i);
+  assert.match(getJobCapturePath('job_123-abc', 'tenant-a'), /tenant-a/);
+  assert.deepEqual(await getRecentCapturedJobIds(), []);
+  assert.deepEqual(await getRecentCapturedJobIds('global'), []);
 });
