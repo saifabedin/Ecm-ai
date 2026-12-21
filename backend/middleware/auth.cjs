@@ -38,6 +38,12 @@ function verifyToken(req, res, next) {
     // Verify token
     const decoded = jwt.verify(token, JWT_SECRET);
 
+    // Legacy tenant APIs must never accept brand-only JWTs from the UUID runtime.
+    // A missing tenant claim is an authorization failure, not a shared/global tenant.
+    if (!decoded.user_id || decoded.tenant_id === undefined || decoded.tenant_id === null || decoded.tenant_id === '') {
+      return res.status(403).json({ success: false, error: 'A tenant-scoped legacy session is required' });
+    }
+
     // Attach user and tenant to request
     req.user = {
       id: decoded.user_id,
