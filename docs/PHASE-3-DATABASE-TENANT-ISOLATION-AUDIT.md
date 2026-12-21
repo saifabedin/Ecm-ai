@@ -171,3 +171,51 @@ These changes are defensive source-level mitigations, not proof that production 
 - CI lint and syntax jobs passed for the initial P0 implementation commits.
 - A first tenant-isolation test run exposed a test-only OpenAI client initialization dependency; the test now supplies a non-used CI placeholder key. The corrected run and latest branch-head CI must be green before P0 source remediation is marked verified.
 - Production DB, `main`, and deployments remain untouched.
+
+
+## Production Neon schema snapshot review (2026-12-21)
+
+**Evidence supplied:** Neon SQL Editor screenshots plus schema-only JSON exports for columns (2,011 rows), constraints (1,567 rows), and indexes (503 rows). The screenshot reports database `neondb`, current schema `public`, and extensions `pg_session_jwt`, `plpgsql`, `uuid-ossp`, and `vector`. The export contains schemas `public`, `ecm`, `vid`, and `drizzle`; it inventories 196 tables. This is schema metadata only, not row-level ownership evidence.
+
+### Confirmed production blockers
+
+1. **The production schema is mixed, not a single UUID-brand or integer-tenant model.**
+   - `public.users`: `id int4`, `tenant_id int4`.
+   - `public.tenants`: `id int4`.
+   - `ecm.users` and `ecm.tenants`: UUID identifiers and UUID tenant relation.
+   - `public.auth_users` / `public.auth_tenants`: a separate UUID auth pair.
+   - `public.brands.brand_id`: UUID, while `public.ait_*` domains use text `brand_id`.
+   - `vid.users` / `vid.brands`: another separate brand-scoped model.
+   - The production `public.users` shape does not match the Phase 2 active API's documented `users(user_id UUID, brand_id UUID)` contract. The production database therefore cannot be treated as already migrated to that active API model.
+
+2. **Shared-memory tenant ownership is not safe for the Phase 3 migration as currently exported.**
+   - `public.shared_memory.tenant_id` is nullable and has default `'global'`.
+   - The table has no tenant foreign key.
+   - `public.memory_conflicts` and `public.memory_references` have no tenant column; they point to shared-memory IDs using ordinary foreign keys. Application queries must verify both endpoints belong to the same tenant, and existing rows need ownership validation.
+   - `public.memory.tenant_id` is nullable text, and `brand_id` is nullable varchar; its uniqueness is on `(brand_id, key)`, not a tenant FK.
+   - These definitions confirm that the P0 migration guard must stop rather than try to convert existing global/default rows automatically.
+
+3. **Tenant/brand identity types differ across domains.** The export shows tenant identifiers as UUID, int4, and text, and brand identifiers as UUID, text, and varchar. Several brand-scoped tables have nullable UUID brand IDs, while the `ait_*` and `fmlh_*` tables require text brand IDs. No safe implicit cast or ownership mapping can be inferred.
+
+4. **The database contains several application/data domains and migration registries.** The export lists 196 tables across four schemas and includes both `drizzle.__drizzle_migrations` and public migration/version tables. A canonical runtime schema and migration authority must be selected before any consolidation.
+
+### What this snapshot does not prove
+
+- No row counts, tenant distribution, NULL/global counts, or actual record-to-owner mapping were included.
+- The snapshot does not prove which database URL the production runtime currently uses, nor which schema/search_path each application pool selects.
+- It does not establish that every table is live or still used by a deployed service.
+- No data backfill, DDL, migration, or production write was performed during this review.
+
+### P0 decision
+
+**P0 remains OPEN.** The schema-only evidence confirms and sharpens the mixed-schema risk; it does not satisfy trusted ownership/backfill or runtime connection verification. Do not close P0, start P1, run migrations, or re-enable tenant-sensitive legacy endpoints yet.
+
+### Required next read-only evidence
+
+1. Confirm which Neon project/branch/database is referenced by the deployed runtime without sharing secrets; identify the exact env-var name and hosting service.
+2. Obtain read-only counts for tenant-bearing columns, especially NULL and `global` values in `public.shared_memory`, plus NULL ownership in `public.memory`.
+3. Obtain row counts and distinct tenant/brand counts for the identity tables and key tenant-owned domains. Use a read-only role/session.
+4. Map each running service/entrypoint to its DB pool, schema/search_path, and migration registry.
+5. Approve a canonical identity and explicit treatment for each legacy domain; ambiguous records must be quarantined, not guessed.
+
+**Safety note:** The user supplied exports are schema metadata, not a live credential or permission to alter production. All production writes remain prohibited without separate explicit authorization.
