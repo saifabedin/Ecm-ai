@@ -10,6 +10,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || 'tenant-isolation-test-secret
 process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || 'ci-placeholder-not-used';
 const { verifyToken } = require('../backend/middleware/auth.cjs');
 const sharedMemory = require('../backend/db/shared-memory.cjs');
+const { captureJobToVault } = require('../backend/scripts/capture-automations.cjs');
 
 function runAuth(token) {
   const req = { headers: { authorization: `Bearer ${token}` }, path: '/test' };
@@ -62,4 +63,11 @@ test('legacy galaxy router loads with its fail-closed auth guard', () => {
   assert.equal(typeof galaxyRouter, 'function');
   assert.ok(Array.isArray(galaxyRouter.stack));
   assert.ok(galaxyRouter.stack.length > 0);
+});
+
+test('worker knowledge capture rejects missing and sentinel tenant IDs', async () => {
+  const sample = { success: true, data: { safe: true } };
+  await assert.rejects(captureJobToVault('job-1', 'research', sample), /tenant identifier/i);
+  await assert.rejects(captureJobToVault('job-2', 'research', sample, 'global'), /tenant identifier/i);
+  await assert.rejects(captureJobToVault('job-3', 'research', sample, 'default'), /tenant identifier/i);
 });
