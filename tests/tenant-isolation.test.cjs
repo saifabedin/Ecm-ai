@@ -15,6 +15,7 @@ const { searchMemories } = require('../backend/db/semantic_search.cjs');
 const legacyMemory = require('../backend/db/memory.cjs');
 process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://test:test@127.0.0.1:5432/ecm_test';
 const { assertCompatibleSchema } = require('../src/database/migrate.js');
+const { requireTenantId } = require('../backend/utils/tenantContext.cjs');
 
 function runAuth(token) {
   const req = { headers: { authorization: `Bearer ${token}` }, path: '/test' };
@@ -122,4 +123,12 @@ test('active UUID migration preflight accepts a fresh schema and compatible UUID
     },
   };
   await assert.doesNotReject(assertCompatibleSchema(client));
+});
+
+test('queue tenant context rejects missing and sentinel identifiers', () => {
+  assert.throws(() => requireTenantId(undefined), /tenant identifier/i);
+  assert.throws(() => requireTenantId('global'), /tenant identifier/i);
+  assert.throws(() => requireTenantId('default'), /tenant identifier/i);
+  assert.equal(requireTenantId(42), '42');
+  assert.equal(requireTenantId('brand_abc-123'), 'brand_abc-123');
 });
