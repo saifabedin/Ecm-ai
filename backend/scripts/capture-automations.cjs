@@ -24,10 +24,22 @@ const FOLDER_MAP = {
   default: '12-Memory',
 };
 
-function getVaultPath(type, subfolder) {
+function requireTenantId(tenantId) {
+  if (tenantId === undefined || tenantId === null || tenantId === '' ||
+      ['global', 'default'].includes(String(tenantId).toLowerCase())) {
+    throw new Error('A verified tenant identifier is required for knowledge capture');
+  }
+  const value = String(tenantId);
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error('Invalid tenant identifier for knowledge capture');
+  return value;
+}
+
+function getVaultPath(tenantId, type, subfolder, recordId) {
+  const safeTenantId = requireTenantId(tenantId);
   const folder = FOLDER_MAP[type] || FOLDER_MAP['default'];
-  const sub = subfolder ? `_${subfolder}` : '';
-  return path.join(VAULT_ROOT, folder, `${type}${sub}.md`);
+  const safeSubfolder = String(subfolder || 'record').replace(/[^A-Za-z0-9_-]/g, '-');
+  const safeRecordId = String(recordId || 'record').replace(/[^A-Za-z0-9_-]/g, '-');
+  return path.join(VAULT_ROOT, 'tenants', safeTenantId, folder, `${type}_${safeSubfolder}_${safeRecordId}.md`);
 }
 
 function ensureVaultDir(filePath) {
@@ -52,7 +64,7 @@ async function writeVaultNote(filePath, frontmatterObj, body) {
 }
 
 async function captureJobToVault(jobId, jobType, result, tenantId) {
-  const filePath = getVaultPath('job', jobType);
+  const filePath = getVaultPath(tenantId, 'job', jobType, jobId);
   const status = result.success ? 'completed' : 'failed';
   const body = [
     `# Job ${jobId} — ${jobType}`,
@@ -60,7 +72,7 @@ async function captureJobToVault(jobId, jobType, result, tenantId) {
     `- **Job ID:** ${jobId}`,
     `- **Type:** ${jobType}`,
     `- **Status:** ${status}`,
-    `- **Tenant:** ${tenantId || 'default'}`,
+    `- **Tenant:** ${tenantId}`,
     `- **Captured:** ${new Date().toISOString()}`,
     ``,
     result.success ? '✅ Completed successfully.' : `❌ Error: ${result.error || 'Unknown'}`,
@@ -86,7 +98,7 @@ async function captureJobToVault(jobId, jobType, result, tenantId) {
 }
 
 async function captureAgentToVault(engineId, jobId, result, tenantId) {
-  const filePath = getVaultPath('agent', engineId);
+  const filePath = getVaultPath(tenantId, 'agent', engineId, jobId);
   const status = result.success ? 'completed' : 'failed';
   const body = [
     `# ${engineId} — ${status}`,
@@ -121,7 +133,7 @@ async function captureAgentToVault(engineId, jobId, result, tenantId) {
 
 async function captureErrorToVault(jobId, error, jobType, tenantId) {
   const safeName = error.name || 'Error';
-  const filePath = getVaultPath('error', safeName.replace(/\s+/g, '-'));
+  const filePath = getVaultPath(tenantId, 'error', safeName.replace(/\s+/g, '-'), jobId);
   const body = [
     `# Error: ${safeName}`,
     ``,
@@ -157,7 +169,7 @@ async function captureErrorToVault(jobId, error, jobType, tenantId) {
 
 async function captureDecisionToVault(title, description, impact) {
   const date = new Date().toISOString().split('T')[0];
-  const filePath = getVaultPath('decision', date);
+  const filePath = path.join(VAULT_ROOT, 'platform', FOLDER_MAP.decision, `decision_${date}.md`);
   const body = [
     `# ${date}: ${title}`,
     ``,
@@ -181,7 +193,8 @@ async function captureDecisionToVault(title, description, impact) {
 }
 
 async function captureAutomationToVault(name, description, trigger) {
-  const filePath = getVaultPath('automation', name.replace(/\s+/g, '-'));
+  const safeName = name.replace(/[^A-Za-z0-9_-]+/g, '-');
+  const filePath = path.join(VAULT_ROOT, 'platform', FOLDER_MAP.automation, `automation_${safeName}.md`);
   const body = [
     `# ${name}`,
     ``,
