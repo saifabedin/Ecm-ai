@@ -187,3 +187,23 @@ Do not run production DDL, backfill, or deployment. P0 must remain open until th
 The active `src/routes/index.js` mounts `/api/engines/db-migration` through the generic engine router. That generic router previously allowed an authenticated brand owner to trigger the configured external migration workflow. This was not appropriate while production schema identity and migration authority remain unresolved.
 
 **Remediation:** `src/routes/engines/db-migration.js` now requires a valid authenticated, brand-owned session and returns HTTP 503 without invoking the external workflow. A regression test starts an ephemeral local Express server and verifies that even an authenticated tenant admin receives 503. Database migrations remain an operator-controlled activity requiring separate explicit approval.
+
+
+## Follow-up tenant-boundary audit (2026-12-21)
+
+The repository-wide search found additional legacy defaults outside the memory modules. These were remediated or disabled on this branch:
+
+- `backend/controllers/drafts.cjs`: all draft/scheduled-post handlers now require tenant and user identity from verified JWT context; caller-supplied `x-tenant-id` / `x-user-id` headers are no longer identity fallbacks.
+- `backend/middleware/brandContext.cjs`: no longer trusts `x-brand-id`; derives brand context only from verified `req.user.tenant_id` and rejects missing/sentinel tenant context.
+- `backend/controllers/orchestrator.cjs`: queue requests require a verified JWT tenant; removed header/default fallback and the unsafe sanitizer-to-default behavior.
+- `backend/analytics/performance-engine.cjs`: DB access is disabled until the schema supports tenant ownership and composite video identity. Current global `video_id` uniqueness and aggregate tables cannot safely be treated as tenant-isolated. No analytics persistence is allowed through this module pending schema work.
+- Regression tests cover header spoofing, missing tenant claims, draft writes, and analytics DB disablement.
+
+### Additional known schema risks (not yet remediated by DDL)
+
+- `backend/db/migrate.cjs` and `backend/db/migrate-analytics.cjs` define legacy `logs` and analytics `tenant_id` columns with `DEFAULT 'default'`. The relevant migrations must remain blocked until an approved schema and ownership plan exists; source defaults alone are not proof of tenant ownership.
+- `backend/db/lessons.cjs`, `backend/db/collaboration.cjs`, `backend/db/galaxy.cjs`, and `backend/db/system-health.cjs` still contain global-table operations. Their API routes remain fail-closed/disabled; do not call these modules directly from new routes or jobs until tenant columns, ownership checks, and tests are implemented.
+- `backend/db/semantic_search.cjs` is now tenant-filtered; legacy memory and queue helpers reject missing/sentinel identity.
+- `backend/analytics/performance-engine.cjs` is intentionally unavailable for persistence until the schema migration is designed.
+
+The audit is still not exhaustive for all historical code paths and production runtime callers. The actual deleted-VPS runtime topology cannot be established from source code alone.
