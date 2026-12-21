@@ -63,6 +63,15 @@ async function addJob(jobType, data) {
   }
 }
 
+function isJobOwnedByTenant(job, tenantId) {
+  return Boolean(
+    tenantId &&
+    !['global', 'default'].includes(String(tenantId).toLowerCase()) &&
+    job &&
+    String(job.data?.tenant_id || '') === String(tenantId)
+  );
+}
+
 async function getJobStatus(jobId, tenantId) {
   if (!tenantId || ['global', 'default'].includes(String(tenantId).toLowerCase())) {
     return { success: false, error: 'Job not found' };
@@ -76,7 +85,7 @@ async function getJobStatus(jobId, tenantId) {
     const job = await aiJobsQueue.getJob(jobId);
 
     // Treat another tenant's job as not found; never disclose its payload or result.
-    if (!job || String(job.data?.tenant_id || '') !== String(tenantId)) {
+    if (!isJobOwnedByTenant(job, tenantId)) {
       logger.warn(`[JobQueue] Job not found: ${jobId}`, {
         jobId,
         metadata: { function: 'getJobStatus', type: 'not_found' },
@@ -121,4 +130,5 @@ module.exports = {
   aiJobsQueue,
   addJob,
   getJobStatus,
+  isJobOwnedByTenant,
 };
