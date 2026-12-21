@@ -16,6 +16,7 @@ const legacyMemory = require('../backend/db/memory.cjs');
 process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://test:test@127.0.0.1:5432/ecm_test';
 const { assertCompatibleSchema } = require('../src/database/migrate.js');
 const { requireTenantId } = require('../backend/utils/tenantContext.cjs');
+const dbMigrationRouter = require('../src/routes/engines/db-migration');
 
 function runAuth(token) {
   const req = { headers: { authorization: `Bearer ${token}` }, path: '/test' };
@@ -131,4 +132,31 @@ test('queue tenant context rejects missing and sentinel identifiers', () => {
   assert.throws(() => requireTenantId('default'), /tenant identifier/i);
   assert.equal(requireTenantId(42), '42');
   assert.equal(requireTenantId('brand_abc-123'), 'brand_abc-123');
+});
+
+test('authenticated tenant users cannot trigger database migrations through the API', async () => {
+  const express = require('express');
+  const app = express();
+  app.use(express.json());
+  app.use('/api/engines/db-migration', dbMigrationRouter);
+  const server = app.listen(0, '127.0.0.1');
+  try {
+    await new Promise(resolve => server.once('listening', resolve));
+    const brandId = '123e4567-e89b-42d3-a456-426614174000';
+    const token = jwt.sign({ user_id: 'test-user', brand_id: brandId, role: 'admin' }, process.env.JWT_SECRET);
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/engines/db-migration/run`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'x-brand-id': brandId,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ input: { run: true } }),
+    });
+    assert.equal(response.status, 503);
+    const body = await response.json();
+    assert.match(body.error, /disabled/i);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
 });
