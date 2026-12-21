@@ -11,6 +11,11 @@ async function migrateAnalytics() {
     return;
   }
 
+  // Analytics tables currently contain global unique keys and aggregate tables
+  // without tenant ownership. Never create or upgrade them with a synthetic
+  // default tenant; wait for an explicitly reviewed tenant-aware schema plan.
+  throw new Error('[Analytics] Migration blocked: tenant ownership and composite keys are not yet defined');
+
   try {
     console.log("[Analytics] Running analytics tables migration...");
 
