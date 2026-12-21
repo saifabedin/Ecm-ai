@@ -19,6 +19,8 @@ const { requireTenantId } = require('../backend/utils/tenantContext.cjs');
 const dbMigrationRouter = require('../src/routes/engines/db-migration');
 const { attachBrandContext } = require('../backend/middleware/brandContext.cjs');
 const { runOrchestrator } = require('../backend/controllers/orchestrator.cjs');
+const draftsController = require('../backend/controllers/drafts.cjs');
+const { PerformanceEngine } = require('../backend/analytics/performance-engine.cjs');
 
 function runAuth(token) {
   const req = { headers: { authorization: `Bearer ${token}` }, path: '/test' };
@@ -188,4 +190,23 @@ test('orchestrator refuses missing tenant JWT even if x-tenant-id is supplied', 
   await runOrchestrator(req, res);
   assert.equal(res.statusCode, 403);
   assert.match(res.body.error, /verified tenant/i);
+});
+
+test('draft persistence rejects header-only tenant and user identities', async () => {
+  const req = {
+    headers: { 'x-tenant-id': 'attacker-tenant', 'x-user-id': 'attacker-user' },
+    body: { draft: { id: 'draft-1' } },
+  };
+  const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+  await draftsController.saveDraft(req, res);
+  assert.equal(res.statusCode, 403);
+  assert.match(res.body.error, /verified tenant/i);
+});
+
+test('analytics engine database access remains disabled until tenant-safe schema exists', async () => {
+  const engine = new PerformanceEngine({ dbPool: { query: async () => { throw new Error('must not be called'); } } });
+  assert.equal(engine.db, null);
+  const result = await engine.trackVideoPerformance('video-1', { tenantId: 'tenant-1', views: 1 });
+  assert.equal(result.success, false);
+  assert.equal(result.error, 'No database');
 });
