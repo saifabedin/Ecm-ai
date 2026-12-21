@@ -1,6 +1,9 @@
 'use strict';
 
-const { test } = require('node:test');
+const { test, after } = require('node:test');
+const { closeTestResources } = require('./helpers/close-resources.cjs');
+
+after(closeTestResources);
 const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 
