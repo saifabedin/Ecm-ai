@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { requireTenantId } = require('../utils/tenantContext.cjs');
 
 const CAPTURE_STATE_DIR = '/tmp/ecm-knowledge-brain';
 
@@ -10,10 +11,11 @@ function ensureStateDir() {
 }
 
 function getJobCapturePath(jobId, tenantId) {
-  if (!tenantId || ['global', 'default'].includes(String(tenantId).toLowerCase())) {
-    throw new Error('Verified tenant context required for capture state');
+  const verifiedTenantId = requireTenantId(tenantId);
+  if (typeof jobId !== 'string' || !/^[A-Za-z0-9_-]{1,160}$/.test(jobId)) {
+    throw new Error('Invalid job identifier for capture state');
   }
-  const tenantDir = path.join(CAPTURE_STATE_DIR, encodeURIComponent(String(tenantId)));
+  const tenantDir = path.join(CAPTURE_STATE_DIR, encodeURIComponent(verifiedTenantId));
   return path.join(tenantDir, `captured-${jobId}`);
 }
 
@@ -37,25 +39,17 @@ async function markJobCaptured(jobId, tenantId) {
   }
 }
 
-async function getRecentCapturedJobIds(maxAgeMs = 86400000) {
+async function getRecentCapturedJobIds(tenantId, maxAgeMs = 86400000) {
   try {
+    const verifiedTenantId = requireTenantId(tenantId);
     ensureStateDir();
+    const tenantPath = path.join(CAPTURE_STATE_DIR, encodeURIComponent(verifiedTenantId));
+    if (!fs.existsSync(tenantPath)) return [];
     const now = Date.now();
-    const files = fs.readdirSync(CAPTURE_STATE_DIR, { withFileTypes: true });
-    const recent = [];
-    for (const tenantDir of files) {
-      if (!tenantDir.isDirectory()) continue;
-      const tenantPath = path.join(CAPTURE_STATE_DIR, tenantDir.name);
-      for (const file of fs.readdirSync(tenantPath)) {
-      if (!file.startsWith('captured-')) continue;
-      const fp = path.join(tenantPath, file);
-      const stat = fs.statSync(fp);
-      if (now - stat.mtimeMs < maxAgeMs) {
-        recent.push(`${tenantDir.name}:${file.replace('captured-', '')}`);
-      }
-      }
-    }
-    return recent;
+    return fs.readdirSync(tenantPath)
+      .filter(file => file.startsWith('captured-'))
+      .filter(file => now - fs.statSync(path.join(tenantPath, file)).mtimeMs < maxAgeMs)
+      .map(file => file.slice('captured-'.length));
   } catch {
     return [];
   }
