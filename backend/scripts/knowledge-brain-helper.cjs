@@ -60,4 +60,5 @@ module.exports = {
   markJobCaptured,
   getRecentCapturedJobIds,
   CAPTURE_STATE_DIR,
+  getJobCapturePath,
 };
