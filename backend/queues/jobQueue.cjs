@@ -78,7 +78,12 @@ function isJobOwnedByTenant(job, tenantId) {
 }
 
 async function getJobStatus(jobId, tenantId) {
-  if (!tenantId || ['global', 'default'].includes(String(tenantId).toLowerCase())) {
+  try {
+    tenantId = requireTenantId(tenantId);
+  } catch (_error) {
+    return { success: false, error: 'Job not found' };
+  }
+  if (typeof jobId !== 'string' || jobId.length === 0 || jobId.length > 200) {
     return { success: false, error: 'Job not found' };
   }
   logger.info(`[JobQueue] ENTER getJobStatus jobId=${jobId}`, {
