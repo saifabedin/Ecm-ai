@@ -180,3 +180,10 @@ The additional source fixes reduce fail-open and cross-tenant persistence paths,
 - Whether all worker queue producers attach a trusted tenant identity and whether every legacy data module/callsite has been accounted for.
 
 Do not run production DDL, backfill, or deployment. P0 must remain open until the remaining evidence and ownership decisions are resolved.
+
+
+## Additional active API migration trigger guard (2026-12-21)
+
+The active `src/routes/index.js` mounts `/api/engines/db-migration` through the generic engine router. That generic router previously allowed an authenticated brand owner to trigger the configured external migration workflow. This was not appropriate while production schema identity and migration authority remain unresolved.
+
+**Remediation:** `src/routes/engines/db-migration.js` now requires a valid authenticated, brand-owned session and returns HTTP 503 without invoking the external workflow. A regression test starts an ephemeral local Express server and verifies that even an authenticated tenant admin receives 503. Database migrations remain an operator-controlled activity requiring separate explicit approval.
