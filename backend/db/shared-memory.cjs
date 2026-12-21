@@ -10,7 +10,8 @@ function requireTenantId(tenantId) {
   if (tenantId === undefined || tenantId === null || tenantId === '' || tenantId === 'global') {
     throw new Error('A valid authenticated tenant context is required');
   }
-  return tenantId;
+  if (!/^[A-Za-z0-9_-]+$/.test(String(tenantId))) throw new Error('Invalid tenant identifier');
+  return String(tenantId);
 }
 
 const VAULT_FOLDER_MAP = {
@@ -310,7 +311,7 @@ async function syncToVault({ id, agentId, agentName, memoryType, title, content,
   try {
     const folder = VAULT_FOLDER_MAP[memoryType] || '12-Memory';
     const fileName = `${agentId}-${memoryType}-${id}.md`;
-    const vaultPath = path.join(VAULT_ROOT, folder, fileName);
+    const vaultPath = path.join(VAULT_ROOT, 'tenants', String(tenantId), folder, fileName);
     fs.mkdirSync(path.dirname(vaultPath), { recursive: true });
 
     const frontmatter = [
