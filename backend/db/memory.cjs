@@ -6,7 +6,18 @@ const path = require('path');
 
 const VAULT_ROOT = path.resolve(__dirname, '../../vault/ECM-Knowledge-Brain');
 
+function requireTenantId(tenantId) {
+  if (tenantId === undefined || tenantId === null || tenantId === '' ||
+      ['global', 'default'].includes(String(tenantId).toLowerCase())) {
+    throw new Error('A verified tenant identifier is required for memory access');
+  }
+  const value = String(tenantId);
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error('Invalid tenant identifier for memory access');
+  return value;
+}
+
 function getVaultPath(brandId, type, id) {
+  const safeBrandId = requireTenantId(brandId);
   const folderMap = {
     'research': '11-Research',
     'content': '11-Research',
@@ -25,21 +36,18 @@ function getVaultPath(brandId, type, id) {
     'default': '12-Memory'
   };
   const folder = folderMap[type] || folderMap['default'];
-  return path.join(VAULT_ROOT, folder, `${brandId || 'global'}-${type}-${id}.md`);
+  return path.join(VAULT_ROOT, 'tenants', safeBrandId, folder, `${type}-${id}.md`);
 }
 
-async function saveRun(jobId, input, output) {
-  if (!pool) {
-    console.log("⚠️ saveRun skipped (DB disabled)");
-    return;
-  }
-  await pool.query(
-    `INSERT INTO agent_runs (job_id, input, output) VALUES ($1, $2, $3)`,
-    [jobId, JSON.stringify(input), JSON.stringify(output)]
-  );
+async function saveRun(_jobId, _input, _output) {
+  // agent_runs has no trusted tenant ownership column in the production schema.
+  // Do not persist cross-tenant job payloads in an unscoped global table.
+  console.warn('[Memory] agent_runs persistence disabled until tenant ownership is modeled');
+  return { skipped: true, reason: 'tenant ownership is not defined for agent_runs' };
 }
 
 async function getMemory(tenantId, type) {
+  requireTenantId(tenantId);
   if (!pool) {
     console.log("⚠️ getMemory skipped (DB disabled)");
     return null;
@@ -57,6 +65,7 @@ async function getMemory(tenantId, type) {
 }
 
 async function saveMemory(tenantId, type, data) {
+  requireTenantId(tenantId);
   if (!pool) {
     console.log("⚠️ saveMemory skipped (DB disabled)");
     return;
