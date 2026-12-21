@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { verifyToken } = require('../middleware/auth.cjs');
 
 // Fail closed: these legacy graph/collaboration/lesson tables have no tenant key.
 // Do not expose shared records until the tenant-aware schema migration is applied.
@@ -7,7 +8,6 @@ router.use(verifyToken, (_req, res) => res.status(503).json({
   success: false,
   error: 'Knowledge graph and collaboration APIs are temporarily unavailable pending tenant isolation migration',
 }));
-const { verifyToken } = require('../middleware/auth.cjs');
 const galaxy = require('../db/galaxy.cjs');
 const collab = require('../db/collaboration.cjs');
 const lessons = require('../db/lessons.cjs');
