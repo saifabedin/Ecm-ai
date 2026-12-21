@@ -38,6 +38,10 @@ async function writeMemory({
 }) {
   if (!pool) throw new Error('Database disabled');
   requireTenantId(tenantId);
+  if (parentId) {
+    const parent = await pool.query('SELECT 1 FROM shared_memory WHERE id = $1 AND tenant_id = $2', [parentId, tenantId]);
+    if (!parent.rows.length) throw new Error('Parent memory does not belong to the authenticated tenant');
+  }
 
   const id = uuidv4();
   let embedding = null;
