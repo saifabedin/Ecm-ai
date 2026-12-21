@@ -17,6 +17,8 @@ process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://test:test@1
 const { assertCompatibleSchema } = require('../src/database/migrate.js');
 const { requireTenantId } = require('../backend/utils/tenantContext.cjs');
 const dbMigrationRouter = require('../src/routes/engines/db-migration');
+const { attachBrandContext } = require('../backend/middleware/brandContext.cjs');
+const { runOrchestrator } = require('../backend/controllers/orchestrator.cjs');
 
 function runAuth(token) {
   const req = { headers: { authorization: `Bearer ${token}` }, path: '/test' };
@@ -159,4 +161,31 @@ test('authenticated tenant users cannot trigger database migrations through the 
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
+});
+
+test('brand context ignores caller-supplied tenant headers', () => {
+  const req = { headers: { 'x-brand-id': 'attacker-tenant' }, user: undefined };
+  const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+  let nextCalled = false;
+  attachBrandContext(req, res, () => { nextCalled = true; });
+  assert.equal(nextCalled, false);
+  assert.equal(res.statusCode, 403);
+  assert.equal(req.brandId, undefined);
+});
+
+test('brand context accepts only tenant identity from verified JWT claims', () => {
+  const req = { headers: { 'x-brand-id': 'attacker-tenant' }, user: { tenant_id: 'verified-tenant' } };
+  const res = { status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+  let nextCalled = false;
+  attachBrandContext(req, res, () => { nextCalled = true; });
+  assert.equal(nextCalled, true);
+  assert.equal(req.brandId, 'verified-tenant');
+});
+
+test('orchestrator refuses missing tenant JWT even if x-tenant-id is supplied', async () => {
+  const req = { headers: { 'x-tenant-id': 'attacker-tenant' }, body: {} };
+  const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+  await runOrchestrator(req, res);
+  assert.equal(res.statusCode, 403);
+  assert.match(res.body.error, /verified tenant/i);
 });
