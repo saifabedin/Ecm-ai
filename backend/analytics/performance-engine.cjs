@@ -62,7 +62,11 @@ const MIN_SAMPLES_FOR_PATTERN = 3;
 
 class PerformanceEngine {
   constructor(options = {}) {
-    this.db = options.dbPool !== undefined ? options.dbPool : pool;
+    // This module's current schema uses globally unique video IDs and several
+    // aggregate tables without tenant ownership. Do not allow DB reads/writes
+    // until a tenant-scoped schema and composite keys are introduced.
+    this.db = null;
+    this.dbDisabledReason = 'Analytics persistence is disabled pending tenant-scoped schema';
     this.minSamples = options.minSamples || MIN_SAMPLES_FOR_PATTERN;
   }
 
