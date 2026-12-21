@@ -7,27 +7,19 @@ const ALLOWED_JOB_TYPES = new Set([
   'research', 'content', 'image', 'video', 'publish', 'ads', 'tracking', 'optimization',
 ]);
 
-// SECURITY: tenant_id from header must be a short identifier, no shell metachars.
-function sanitizeTenantId(raw) {
-  if (typeof raw !== 'string') return 'default';
-  const trimmed = raw.trim();
-  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(trimmed)) {
-    logger.warn(`[Orchestrator] Rejected unsafe tenant_id, falling back to 'default'`, {
-      metadata: { type: 'input_validation', field: 'tenant_id' },
-    });
-    return 'default';
-  }
-  return trimmed;
-}
+const { requireTenantId } = require('../utils/tenantContext.cjs');
 
 async function runOrchestrator(req, res) {
   const jobId = `job_${Date.now()}`;
   const correlationId = req.correlationId || `corr_${Date.now()}`;
   req.jobId = jobId; // Make jobId available to downstream middleware (e.g., request logger)
 
-  // SECURITY: sanitize tenant_id from header (user.tenant_id comes from JWT — already trusted)
-  const rawTenantId = req.user?.tenant_id || req.headers['x-tenant-id'] || 'default';
-  const tenantId = req.user?.tenant_id ? rawTenantId : sanitizeTenantId(rawTenantId);
+  let tenantId;
+  try {
+    tenantId = requireTenantId(req.user?.tenant_id);
+  } catch (_error) {
+    return res.status(403).json({ success: false, error: 'Verified tenant context required' });
+  }
 
   const input = {
     ...req.body,
