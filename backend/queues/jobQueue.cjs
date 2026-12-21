@@ -63,7 +63,10 @@ async function addJob(jobType, data) {
   }
 }
 
-async function getJobStatus(jobId) {
+async function getJobStatus(jobId, tenantId) {
+  if (!tenantId || ['global', 'default'].includes(String(tenantId).toLowerCase())) {
+    return { success: false, error: 'Job not found' };
+  }
   logger.info(`[JobQueue] ENTER getJobStatus jobId=${jobId}`, {
     jobId,
     metadata: { function: 'getJobStatus', type: 'enter' },
@@ -72,7 +75,8 @@ async function getJobStatus(jobId) {
   try {
     const job = await aiJobsQueue.getJob(jobId);
 
-    if (!job) {
+    // Treat another tenant's job as not found; never disclose its payload or result.
+    if (!job || String(job.data?.tenant_id || '') !== String(tenantId)) {
       logger.warn(`[JobQueue] Job not found: ${jobId}`, {
         jobId,
         metadata: { function: 'getJobStatus', type: 'not_found' },
