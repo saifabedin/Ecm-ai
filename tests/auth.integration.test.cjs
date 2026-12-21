@@ -1,6 +1,7 @@
 'use strict';
 
 const { before, after, test } = require('node:test');
+const { closeTestResources } = require('./helpers/close-resources.cjs');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const app = require('../src/app');
@@ -24,7 +25,7 @@ after(async () => {
       server.close((error) => error ? reject(error) : resolve());
     });
   }
-  if (pool) await pool.end();
+  await closeTestResources();
 });
 
 async function request(path, { method = 'GET', body, token, brandId } = {}) {
