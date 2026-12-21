@@ -13,6 +13,8 @@ const sharedMemory = require('../backend/db/shared-memory.cjs');
 const { captureJobToVault } = require('../backend/scripts/capture-automations.cjs');
 const { searchMemories } = require('../backend/db/semantic_search.cjs');
 const legacyMemory = require('../backend/db/memory.cjs');
+process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://test:test@127.0.0.1:5432/ecm_test';
+const { assertCompatibleSchema } = require('../src/database/migrate.js');
 
 function runAuth(token) {
   const req = { headers: { authorization: `Bearer ${token}` }, path: '/test' };
@@ -93,4 +95,31 @@ test('unowned agent_runs persistence is disabled', async () => {
     skipped: true,
     reason: 'tenant ownership is not defined for agent_runs',
   });
+});
+
+test('active UUID migration preflight rejects the production integer-tenant schema', async () => {
+  const client = {
+    async query() {
+      return { rows: [
+        { table_name: 'users', column_name: 'id', data_type: 'integer' },
+        { table_name: 'users', column_name: 'tenant_id', data_type: 'integer' },
+        { table_name: 'brands', column_name: 'brand_id', data_type: 'uuid' },
+      ] };
+    },
+  };
+  await assert.rejects(assertCompatibleSchema(client), /Blocked active UUID-brand migration/i);
+});
+
+test('active UUID migration preflight accepts a fresh schema and compatible UUID schema', async () => {
+  await assert.doesNotReject(assertCompatibleSchema({ async query() { return { rows: [] }; } }));
+  const client = {
+    async query() {
+      return { rows: [
+        { table_name: 'brands', column_name: 'brand_id', data_type: 'uuid' },
+        { table_name: 'users', column_name: 'user_id', data_type: 'uuid' },
+        { table_name: 'users', column_name: 'brand_id', data_type: 'uuid' },
+      ] };
+    },
+  };
+  await assert.doesNotReject(assertCompatibleSchema(client));
 });
