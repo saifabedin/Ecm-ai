@@ -273,8 +273,11 @@ async function scoreRelevance(memoryId, contextQuery, tenantId) {
 
   // Factor 3: Citation count (20%)
   const refCount = await pool.query(
-    `SELECT COUNT(*) FROM memory_references mr JOIN shared_memory sm ON sm.id = mr.source_memory_id
-     WHERE mr.referenced_memory_id = $1 AND sm.tenant_id = $2`, [memoryId, tenantId]
+    `SELECT COUNT(*) FROM memory_references mr
+     JOIN shared_memory source_mem ON source_mem.id = mr.source_memory_id
+     JOIN shared_memory target_mem ON target_mem.id = mr.referenced_memory_id
+     WHERE mr.referenced_memory_id = $1
+       AND source_mem.tenant_id = $2 AND target_mem.tenant_id = $2`, [memoryId, tenantId]
   );
   score += Math.min(parseInt(refCount.rows[0].count) / 10, 1) * 0.2;
 
@@ -373,7 +376,11 @@ async function getStats(tenantId) {
     `SELECT COUNT(*) FROM memory_conflicts mc JOIN shared_memory a ON a.id = mc.memory_a_id JOIN shared_memory b ON b.id = mc.memory_b_id WHERE mc.resolved_at IS NULL AND a.tenant_id = $1 AND b.tenant_id = $1`, [tenantId]
   );
   const recentRefs = await pool.query(
-    `SELECT COUNT(*) FROM memory_references mr JOIN shared_memory sm ON sm.id = mr.source_memory_id WHERE mr.created_at > NOW() - INTERVAL '24 hours' AND sm.tenant_id = $1`, [tenantId]
+    `SELECT COUNT(*) FROM memory_references mr
+     JOIN shared_memory source_mem ON source_mem.id = mr.source_memory_id
+     JOIN shared_memory target_mem ON target_mem.id = mr.referenced_memory_id
+     WHERE mr.created_at > NOW() - INTERVAL '24 hours'
+       AND source_mem.tenant_id = $1 AND target_mem.tenant_id = $1`, [tenantId]
   );
 
   return {
