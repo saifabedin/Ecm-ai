@@ -12,6 +12,7 @@ const { verifyToken } = require('../backend/middleware/auth.cjs');
 const sharedMemory = require('../backend/db/shared-memory.cjs');
 const { captureJobToVault } = require('../backend/scripts/capture-automations.cjs');
 const { searchMemories } = require('../backend/db/semantic_search.cjs');
+const legacyMemory = require('../backend/db/memory.cjs');
 
 function runAuth(token) {
   const req = { headers: { authorization: `Bearer ${token}` }, path: '/test' };
@@ -77,4 +78,19 @@ test('legacy semantic memory search rejects missing and sentinel tenant IDs', as
   await assert.rejects(searchMemories('private query'), /tenant identifier/i);
   await assert.rejects(searchMemories('private query', { tenantId: 'global' }), /tenant identifier/i);
   await assert.rejects(searchMemories('private query', { tenantId: 'default' }), /tenant identifier/i);
+});
+
+test('legacy memory helpers reject missing and sentinel tenant identifiers', async () => {
+  await assert.rejects(legacyMemory.getMemory(undefined, 'strategy'), /tenant identifier/i);
+  await assert.rejects(legacyMemory.getMemory('global', 'strategy'), /tenant identifier/i);
+  await assert.rejects(legacyMemory.saveMemory(undefined, 'strategy', {}), /tenant identifier/i);
+  await assert.rejects(legacyMemory.saveMemory('default', 'strategy', {}), /tenant identifier/i);
+});
+
+test('unowned agent_runs persistence is disabled', async () => {
+  const result = await legacyMemory.saveRun('job-1', { private: true }, { private: true });
+  assert.deepEqual(result, {
+    skipped: true,
+    reason: 'tenant ownership is not defined for agent_runs',
+  });
 });
