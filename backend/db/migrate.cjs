@@ -30,6 +30,28 @@ async function migrate() {
       throw new Error('Blocked legacy migration: expected integer users(id, tenant_id) and tenants(id) schema. Inspect and reconcile the live schema before migrating.');
     }
 
+    const logsTenant = await pool.query(`
+      SELECT column_default
+      FROM information_schema.columns
+      WHERE table_schema = current_schema()
+        AND table_name = 'logs'
+        AND column_name = 'tenant_id'
+    `);
+    if (logsTenant.rows[0]?.column_default &&
+        /default/i.test(logsTenant.rows[0].column_default)) {
+      throw new Error('Blocked legacy migration: logs.tenant_id has a fallback default. Reconcile log ownership and remove the default before migration.');
+    }
+    if (logsTenant.rows.length) {
+      const unownedLogs = await pool.query(`
+        SELECT COUNT(*)::int AS count
+        FROM logs
+        WHERE tenant_id IS NULL OR LOWER(tenant_id::text) IN ('global', 'default')
+      `);
+      if (unownedLogs.rows[0].count > 0) {
+        throw new Error('Blocked legacy migration: logs contains unowned/null/global/default tenant rows. Quarantine and reconcile them before migration.');
+      }
+    }
+
     console.log("🔄 Running database migration...");
 
     // Create agent_runs table
@@ -63,7 +85,7 @@ async function migrate() {
         job_id TEXT NOT NULL,
         engine TEXT NOT NULL,
         status TEXT NOT NULL,
-        tenant_id TEXT DEFAULT 'default',
+        tenant_id TEXT,
         input JSONB,
         output JSONB,
         error TEXT,
@@ -76,7 +98,7 @@ async function migrate() {
       DO $$
       BEGIN
         IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='logs' AND column_name='tenant_id') THEN
-          ALTER TABLE logs ADD COLUMN tenant_id TEXT DEFAULT 'default';
+          ALTER TABLE logs ADD COLUMN tenant_id TEXT;
         END IF;
       END $$;
     `);
