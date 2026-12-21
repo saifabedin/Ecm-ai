@@ -1,22 +1,12 @@
 'use strict';
 
-// Close resources created as import-time side effects by application modules.
-// Tests must not leave BullMQ/ioredis or PostgreSQL handles keeping Node alive.
+// Close database pools opened by imported application modules. Queue clients
+// are created lazily by jobQueue and are not started by pure unit tests.
 async function closeTestResources() {
-  const queuePath = require.resolve('../../backend/queues/jobQueue.cjs');
-  if (require.cache[queuePath]) {
-    const { aiJobsQueue } = require(queuePath);
-    if (aiJobsQueue && typeof aiJobsQueue.close === 'function') {
-      await aiJobsQueue.close();
-    }
-  }
-
   const dbPath = require.resolve('../../src/config/db.js');
   if (require.cache[dbPath]) {
     const { pool } = require(dbPath);
-    if (pool && typeof pool.end === 'function') {
-      await pool.end();
-    }
+    if (pool && typeof pool.end === 'function') await pool.end();
   }
 
   const backendDbPath = require.resolve('../../backend/db/client.cjs');
