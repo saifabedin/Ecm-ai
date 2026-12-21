@@ -207,3 +207,9 @@ The repository-wide search found additional legacy defaults outside the memory m
 - `backend/analytics/performance-engine.cjs` is intentionally unavailable for persistence until the schema migration is designed.
 
 The audit is still not exhaustive for all historical code paths and production runtime callers. The actual deleted-VPS runtime topology cannot be established from source code alone.
+
+
+### Legacy migration fallback removal (additional P0 guard)
+
+- `backend/db/migrate.cjs` no longer creates `logs.tenant_id` with a synthetic `default` value. Its preflight blocks an existing logs tenant default and refuses to proceed when existing log rows have null/global/default ownership.
+- `backend/db/migrate-analytics.cjs` is blocked from running while analytics tables lack tenant ownership and composite identity. This prevents a migration from creating or perpetuating synthetic default-tenant analytics data.
