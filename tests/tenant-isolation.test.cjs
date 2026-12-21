@@ -11,6 +11,7 @@ process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || 'ci-placeholder-not-u
 const { verifyToken } = require('../backend/middleware/auth.cjs');
 const sharedMemory = require('../backend/db/shared-memory.cjs');
 const { captureJobToVault } = require('../backend/scripts/capture-automations.cjs');
+const { searchMemories } = require('../backend/db/semantic_search.cjs');
 
 function runAuth(token) {
   const req = { headers: { authorization: `Bearer ${token}` }, path: '/test' };
@@ -70,4 +71,10 @@ test('worker knowledge capture rejects missing and sentinel tenant IDs', async (
   await assert.rejects(captureJobToVault('job-1', 'research', sample), /tenant identifier/i);
   await assert.rejects(captureJobToVault('job-2', 'research', sample, 'global'), /tenant identifier/i);
   await assert.rejects(captureJobToVault('job-3', 'research', sample, 'default'), /tenant identifier/i);
+});
+
+test('legacy semantic memory search rejects missing and sentinel tenant IDs', async () => {
+  await assert.rejects(searchMemories('private query'), /tenant identifier/i);
+  await assert.rejects(searchMemories('private query', { tenantId: 'global' }), /tenant identifier/i);
+  await assert.rejects(searchMemories('private query', { tenantId: 'default' }), /tenant identifier/i);
 });
