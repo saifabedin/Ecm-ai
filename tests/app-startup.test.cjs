@@ -1,4 +1,7 @@
-const { describe, it } = require('node:test');
+const { describe, it, after } = require('node:test');
+const { closeTestResources } = require('./helpers/close-resources.cjs');
+
+after(closeTestResources);
 const assert = require('node:assert/strict');
 const app = require('../src/app');
 
