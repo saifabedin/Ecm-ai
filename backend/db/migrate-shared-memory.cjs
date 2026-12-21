@@ -12,6 +12,21 @@ async function migrateSharedMemory() {
   }
 
   try {
+    // Existing global/default rows cannot be safely assigned to a tenant.
+    // Abort before any DDL until an operator supplies an audited ownership backfill.
+    const existing = await pool.query(`
+      SELECT column_name FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'shared_memory'
+    `);
+    if (existing.rows.length) {
+      const columns = new Set(existing.rows.map(row => row.column_name));
+      if (!columns.has('tenant_id')) throw new Error('Blocked shared-memory migration: existing table has no tenant_id column.');
+      const globalRows = await pool.query("SELECT COUNT(*)::int AS count FROM shared_memory WHERE tenant_id IS NULL OR tenant_id = 'global'");
+      if (globalRows.rows[0].count > 0) {
+        throw new Error('Blocked shared-memory migration: existing rows have global/null tenant ownership. Backfill from trusted ownership evidence before continuing.');
+      }
+    }
+
     console.log("🔄 Running shared memory migration...");
 
     // Ensure pgvector extension
@@ -34,7 +49,7 @@ async function migrateSharedMemory() {
         tags TEXT[] DEFAULT '{}',
         parent_id UUID REFERENCES shared_memory(id) ON DELETE SET NULL,
         embedding vector(1536),
-        tenant_id TEXT DEFAULT 'global',
+        tenant_id TEXT NOT NULL,
         created_at TIMESTAMPTZ DEFAULT NOW(),
         updated_at TIMESTAMPTZ DEFAULT NOW()
       );
