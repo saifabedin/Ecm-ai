@@ -4,11 +4,13 @@ const { getJobTimeout, TIMEOUTS } = require('../config/timeouts.cjs');
 const logger = require('../utils/logger.cjs');
 const { requireTenantId } = require('../utils/tenantContext.cjs');
 
-const connection = createRedisConnection();
+let aiJobsQueueInstance = null;
 
-const aiJobsQueue = new Queue('ai-jobs', {
-  connection,
-  defaultJobOptions: {
+function getQueue() {
+  if (!aiJobsQueueInstance) {
+    aiJobsQueueInstance = new Queue('ai-jobs', {
+      connection: createRedisConnection(),
+      defaultJobOptions: {
     attempts: 5,
     backoff: {
       type: 'exponential',
@@ -22,8 +24,11 @@ const aiJobsQueue = new Queue('ai-jobs', {
     removeOnFail: {
       count: 5000,
     },
-  },
-});
+      },
+    });
+  }
+  return aiJobsQueueInstance;
+}
 
 async function addJob(jobType, data) {
   const jobId = data?.jobId || `job_${Date.now()}`;
@@ -40,7 +45,7 @@ async function addJob(jobType, data) {
     const tenantScopedData = { ...data, tenant_id: tenantId };
     const jobTimeout = getJobTimeout(jobType);
 
-    const job = await aiJobsQueue.add(jobType, tenantScopedData, {
+    const job = await getQueue().add(jobType, tenantScopedData, {
       jobId: data.jobId || `job_${Date.now()}`,
       timeout: jobTimeout,
     });
@@ -92,7 +97,7 @@ async function getJobStatus(jobId, tenantId) {
   });
 
   try {
-    const job = await aiJobsQueue.getJob(jobId);
+    const job = await getQueue().getJob(jobId);
 
     // Treat another tenant's job as not found; never disclose its payload or result.
     if (!isJobOwnedByTenant(job, tenantId)) {
@@ -137,7 +142,7 @@ async function getJobStatus(jobId, tenantId) {
 }
 
 module.exports = {
-  aiJobsQueue,
+  get aiJobsQueue() { return aiJobsQueueInstance; },
   addJob,
   getJobStatus,
   isJobOwnedByTenant,
