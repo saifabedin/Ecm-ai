@@ -5,6 +5,7 @@ const { join } = require('path');
 dotenv.config({ path: join(__dirname, '../.env') });
 
 const pool = require('./client.cjs');
+const { isPostgresIntegerColumn } = require('./schema-guard.cjs');
 
 async function migrateAuth() {
   if (!pool) {
@@ -26,11 +27,10 @@ async function migrateAuth() {
     }
     const users = byTable.get('users');
     const tenants = byTable.get('tenants');
-    const isInteger = column => column && column.data_type === 'integer' && column.udt_name === 'int4';
-    if (users && (!isInteger(users.get('id')) || !isInteger(users.get('tenant_id')) || users.has('user_id') || users.has('brand_id'))) {
+    if (users && (!isPostgresIntegerColumn(users.get('id')) || !isPostgresIntegerColumn(users.get('tenant_id')) || users.has('user_id') || users.has('brand_id'))) {
       throw new Error('Blocked legacy auth migration: public.users is not the expected integer id/tenant_id schema.');
     }
-    if (tenants && !isInteger(tenants.get('id'))) {
+    if (tenants && !isPostgresIntegerColumn(tenants.get('id'))) {
       throw new Error('Blocked legacy auth migration: public.tenants.id is not integer; refusing incompatible UUID/text schema.');
     }
     if (users && !tenants) {
