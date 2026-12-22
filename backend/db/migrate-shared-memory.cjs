@@ -4,6 +4,7 @@ const { join } = require('path');
 dotenv.config({ path: join(__dirname, '../.env') });
 
 const pool = require('./client.cjs');
+const { isTenantOwnershipValue } = require('./schema-guard.cjs');
 
 async function migrateSharedMemory() {
   if (!pool) {
@@ -21,9 +22,9 @@ async function migrateSharedMemory() {
     if (existing.rows.length) {
       const columns = new Set(existing.rows.map(row => row.column_name));
       if (!columns.has('tenant_id')) throw new Error('Blocked shared-memory migration: existing table has no tenant_id column.');
-      const globalRows = await pool.query("SELECT COUNT(*)::int AS count FROM shared_memory WHERE tenant_id IS NULL OR tenant_id::text = 'global'");
+      const globalRows = await pool.query("SELECT COUNT(*)::int AS count FROM shared_memory WHERE tenant_id IS NULL OR LOWER(BTRIM(tenant_id::text)) IN ('global', 'default')");
       if (globalRows.rows[0].count > 0) {
-        throw new Error('Blocked shared-memory migration: existing rows have global/null tenant ownership. Backfill from trusted ownership evidence before continuing.');
+        throw new Error('Blocked shared-memory migration: existing rows have null, blank, global, or default tenant ownership. Backfill from trusted ownership evidence before continuing.');
       }
     }
 
