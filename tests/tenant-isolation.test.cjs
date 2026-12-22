@@ -135,7 +135,7 @@ test('PostgreSQL integration: tenant A cannot read, search, reference, cite, con
 
     assert.equal(await sharedMemory.citeMemory(ids.b1, 'tenant-a'), null);
     const referenceAttempt = await sharedMemory.referenceMemory(ids.a1, ids.b1, 'cites', null, 'tenant-a');
-    assert.match(referenceAttempt, /^[0-9a-f-]{36}$/i);
+    assert.equal(referenceAttempt, null);
     const crossReferenceCount = await dbPool.query(
       'SELECT COUNT(*)::int AS count FROM memory_references WHERE source_memory_id = $1 AND referenced_memory_id = $2',
       [ids.a1, ids.b1]
