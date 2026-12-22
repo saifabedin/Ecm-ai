@@ -67,7 +67,7 @@ test('legacy middleware attaches only verified tenant identity', () => {
 });
 
 test('PostgreSQL integration: tenant A cannot read, search, reference, cite, conflict-read, resolve, or count tenant B data', {
-  skip: !dbPool || process.env.NODE_ENV !== 'test' || !/127\\.0\\.0\\.1|localhost/.test(process.env.DATABASE_URL || ''),
+  skip: !dbPool || process.env.NODE_ENV !== 'test' || !/127\.0\.0\.1|localhost/.test(process.env.DATABASE_URL || ''),
 }, async () => {
   // This suite is restricted to the disposable loopback CI test database.
   const ids = {
