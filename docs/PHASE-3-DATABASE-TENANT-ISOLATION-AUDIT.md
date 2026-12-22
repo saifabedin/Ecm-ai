@@ -272,3 +272,10 @@ The BrandKit migration now propagates preflight/DDL errors and exits non-zero in
 - It proceeds only when `users.id`, `users.tenant_id`, and `tenants.id` are actual PostgreSQL `integer/int4` columns, and still rejects the incompatible UUID-brand column pattern.
 - The type/shape check is isolated in `backend/db/schema-guard.cjs` and covered by tests for valid integer shape, UUID, text, missing columns, and invalid input.
 - This is a source-level compatibility guard only; it does not prove that the legacy integer identity model is canonical for production or authorize migration execution.
+
+
+### P0-A2 — Shared-memory tenant sentinel preflight (implemented)
+
+- The shared-memory migration now checks tenant IDs after trimming and case-folding, rejecting NULL, blank, `global`, and `default` values before any DDL.
+- The reusable tenant ownership predicate has regression coverage for missing/sentinel and concrete tenant identifiers.
+- This guard does not classify the existing 31 production `global` rows or assign owners. Those rows remain blocked pending trusted provenance or an explicit quarantine decision.
