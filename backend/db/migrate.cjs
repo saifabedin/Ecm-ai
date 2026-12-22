@@ -5,6 +5,7 @@ const { join } = require('path');
 dotenv.config({ path: join(__dirname, '../.env') });
 
 const pool = require('./client.cjs');
+const { hasLegacyIntegerIdentitySchema } = require('./schema-guard.cjs');
 
 async function migrate() {
   if (!pool) {
@@ -16,7 +17,7 @@ async function migrate() {
     // These legacy tables reference integer users/tenants. Check the full
     // prerequisite shape before issuing any DDL to avoid partial schema damage.
     const schema = await pool.query(`
-      SELECT table_name, column_name FROM information_schema.columns
+      SELECT table_name, column_name, data_type, udt_name FROM information_schema.columns
       WHERE table_schema = 'public' AND table_name IN ('users', 'tenants')
     `);
     const columns = new Map();
@@ -26,8 +27,8 @@ async function migrate() {
     }
     const users = columns.get('users');
     const tenants = columns.get('tenants');
-    if (!users || !users.has('id') || !users.has('tenant_id') || users.has('user_id') || users.has('brand_id') || !tenants || !tenants.has('id')) {
-      throw new Error('Blocked legacy migration: expected integer users(id, tenant_id) and tenants(id) schema. Inspect and reconcile the live schema before migrating.');
+    if (!users || !users.has('id') || !users.has('tenant_id') || users.has('user_id') || users.has('brand_id') || !tenants || !tenants.has('id') || !hasLegacyIntegerIdentitySchema(schema.rows)) {
+      throw new Error('Blocked legacy migration: expected PostgreSQL integer/int4 types for users.id, users.tenant_id, and tenants.id, with no UUID-brand identity columns. Inspect and reconcile the live schema before migrating.');
     }
 
     const logsTenant = await pool.query(`
