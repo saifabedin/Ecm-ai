@@ -257,3 +257,10 @@ A second maintenance review found that legacy auth/SaaS/BrandKit migrations chec
 - `tests/legacy-schema-guard.test.cjs` covers integer acceptance and UUID/text/missing-column rejection.
 
 These are compatibility guards, not proof that the legacy integer schema is the canonical production identity model. They do not authorize running these migrations against production. P0 remains OPEN pending trusted production target and ownership evidence.
+
+
+## Local-only guards for legacy maintenance and seed scripts (2026-12-22)
+
+The remaining one-off schema maintenance scripts `backend/db/add_embedding_column.cjs`, `backend/db/fix_memory_columns.cjs`, and `backend/fix-logs-schema.cjs` now require `NODE_ENV=development`, `ALLOW_LEGACY_DB_MUTATIONS=true`, and a `DATABASE_URL` whose hostname is loopback-only (`localhost`, `127.0.0.1`, or `::1`) before importing/using the database pool. Legacy plan and super-admin seed scripts have the same gate because they mutate shared tenant/user/plan data. The guard is centralized in `backend/db/mutation-safety.cjs` and covered by tests for production mode, missing opt-in, missing URL, remote Neon host, and an explicitly local target.
+
+The BrandKit migration now propagates preflight/DDL errors and exits non-zero instead of logging a blocked migration and returning success. These are source-level safeguards; they do not establish the live production connection target or historical record ownership. No production database was contacted or changed.
