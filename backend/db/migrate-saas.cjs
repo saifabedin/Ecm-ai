@@ -4,6 +4,7 @@ const { join } = require('path');
 dotenv.config({ path: join(__dirname, '../.env') });
 
 const pool = require('./client.cjs');
+const { isPostgresIntegerColumn } = require('./schema-guard.cjs');
 
 async function migrateSaas() {
   if (!pool) {
@@ -30,10 +31,9 @@ async function migrateSaas() {
   }
   const userColumns = columns.get('users');
   const tenantColumns = columns.get('tenants');
-  const isInteger = column => column && column.data_type === 'integer' && column.udt_name === 'int4';
   if (!users || !users.has('id') || !users.has('tenant_id') || users.has('user_id') || users.has('brand_id') ||
       !tenants || !tenants.has('id') ||
-      !isInteger(userColumns?.get('id')) || !isInteger(userColumns?.get('tenant_id')) || !isInteger(tenantColumns?.get('id'))) {
+      !isPostgresIntegerColumn(userColumns?.get('id')) || !isPostgresIntegerColumn(userColumns?.get('tenant_id')) || !isPostgresIntegerColumn(tenantColumns?.get('id'))) {
     throw new Error('Blocked legacy SaaS migration: expected integer users(id, tenant_id) and tenants(id) schema. Inspect and reconcile the live schema before migrating.');
   }
   const client = await pool.connect();
