@@ -1,4 +1,6 @@
 require('../initEnv.cjs');
+const { assertLocalDbMutationAllowed } = require('./mutation-safety.cjs');
+assertLocalDbMutationAllowed('add embedding column');
 const pool = require('./client.cjs');
 
 async function addColumn() {
@@ -10,4 +12,4 @@ async function addColumn() {
   await pool.end();
 }
 
-addColumn().catch(err => console.error('❌ addColumn error:', err.message));
+addColumn().catch(async err => { console.error('❌ addColumn error:', err.message); if (pool) await pool.end().catch(() => {}); process.exitCode = 1; });
