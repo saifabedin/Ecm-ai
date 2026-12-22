@@ -7,11 +7,15 @@ const path = require('path');
 const VAULT_ROOT = path.resolve(__dirname, '../../vault/ECM-Knowledge-Brain');
 
 function requireTenantId(tenantId) {
-  if (tenantId === undefined || tenantId === null || tenantId === '' || tenantId === 'global') {
+  if (tenantId === undefined || tenantId === null) {
     throw new Error('A valid authenticated tenant context is required');
   }
-  if (!/^[A-Za-z0-9_-]+$/.test(String(tenantId))) throw new Error('Invalid tenant identifier');
-  return String(tenantId);
+  const normalized = String(tenantId).trim();
+  if (!normalized || ['global', 'default'].includes(normalized.toLowerCase())) {
+    throw new Error('A valid authenticated tenant context is required');
+  }
+  if (!/^[A-Za-z0-9_-]+$/.test(normalized)) throw new Error('Invalid tenant identifier');
+  return normalized;
 }
 
 const VAULT_FOLDER_MAP = {
