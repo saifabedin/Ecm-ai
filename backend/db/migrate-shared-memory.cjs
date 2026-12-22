@@ -4,7 +4,6 @@ const { join } = require('path');
 dotenv.config({ path: join(__dirname, '../.env') });
 
 const pool = require('./client.cjs');
-const { isTenantOwnershipValue } = require('./schema-guard.cjs');
 
 async function migrateSharedMemory() {
   if (!pool) {
