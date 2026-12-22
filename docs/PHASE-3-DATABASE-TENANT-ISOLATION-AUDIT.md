@@ -302,3 +302,11 @@ The BrandKit migration now propagates preflight/DDL errors and exits non-zero in
 - It rejects mixed legacy identity columns (`users.id`, `users.tenant_id`, or `brands.id`) rather than accepting a partially overlapping identity model.
 - Tests cover non-UUID UDT metadata and mixed legacy/UUID identity columns. The existing integer-tenant production shape remains blocked.
 - This is a preflight safeguard only; it does not choose the canonical production identity system.
+
+
+### P0-A6 — Tenant A-to-B route/data integration proof (REVIEWED; NOT CLOSED)
+
+- Reviewed the legacy agent-memory routes and shared-memory persistence paths. Route handlers take tenant identity from verified `req.user.tenant_id`; shared-memory reads, lists, semantic search, parent checks, references, citations, conflict reads/updates, relevance scoring, and statistics carry tenant predicates.
+- Hardened the shared-memory tenant validator to reject case/whitespace variants of `global` and `default`, with regression coverage.
+- The repository's current test harness does not yet provide an isolated shared-memory schema fixture that can execute paired tenant-A/tenant-B database operations. A static source review and missing-tenant tests are not equivalent to an end-to-end cross-tenant denial test.
+- **Remaining acceptance gate:** add/run an isolated PostgreSQL integration fixture that seeds two tenants and proves A cannot read, search, reference, cite, conflict-read/resolve, update, or enumerate B's records, and vice versa. Until that is verified, P0-A6 remains open.
