@@ -287,3 +287,10 @@ The BrandKit migration now propagates preflight/DDL errors and exits non-zero in
 - Missing columns or incompatible types (including a non-text tenant identifier) stop the migration before DDL.
 - Pure schema-guard tests cover the complete expected shape, a missing required column, and an incompatible tenant type.
 - This check is intentionally strict; an existing schema that differs must be reconciled explicitly rather than silently accepted by `CREATE TABLE IF NOT EXISTS`.
+
+
+### P0-A4/A5 — Legacy auth boundary and plan middleware identity (implemented)
+
+- `backend/middleware/auth.cjs` now validates JWT tenant claims through the shared tenant-context validator. Missing, blank, malformed, `global`, and `default` tenant claims are rejected with HTTP 403 before request identity is attached.
+- `backend/middleware/multiTenant.cjs` no longer falls back to caller-controlled `x-user-id`; plan checks require the authenticated `req.user.id`.
+- Regression tests cover sentinel tenant JWTs and a header-only user identity attempt. These checks do not replace route-level tenant ownership tests.
