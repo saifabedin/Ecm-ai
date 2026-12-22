@@ -264,3 +264,11 @@ These are compatibility guards, not proof that the legacy integer schema is the 
 The remaining one-off schema maintenance scripts `backend/db/add_embedding_column.cjs`, `backend/db/fix_memory_columns.cjs`, and `backend/fix-logs-schema.cjs` now require `NODE_ENV=development`, `ALLOW_LEGACY_DB_MUTATIONS=true`, and a `DATABASE_URL` whose hostname is loopback-only (`localhost`, `127.0.0.1`, or `::1`) before importing/using the database pool. Legacy plan and super-admin seed scripts have the same gate because they mutate shared tenant/user/plan data. The primary `src/database/seed.js` path now also uses this guard, preventing a non-production environment label from being sufficient to seed a remote Neon endpoint. The guard is centralized in `backend/db/mutation-safety.cjs` and covered by tests for production mode, missing opt-in, missing URL, remote Neon host, and an explicitly local target.
 
 The BrandKit migration now propagates preflight/DDL errors and exits non-zero instead of logging a blocked migration and returning success. These are source-level safeguards; they do not establish the live production connection target or historical record ownership. No production database was contacted or changed.
+
+
+### P0-A1 — Legacy core migration identity type preflight (implemented)
+
+- `backend/db/migrate.cjs` now reads PostgreSQL `data_type` and `udt_name` for the identity columns before issuing any DDL.
+- It proceeds only when `users.id`, `users.tenant_id`, and `tenants.id` are actual PostgreSQL `integer/int4` columns, and still rejects the incompatible UUID-brand column pattern.
+- The type/shape check is isolated in `backend/db/schema-guard.cjs` and covered by tests for valid integer shape, UUID, text, missing columns, and invalid input.
+- This is a source-level compatibility guard only; it does not prove that the legacy integer identity model is canonical for production or authorize migration execution.
