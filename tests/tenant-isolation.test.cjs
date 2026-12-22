@@ -12,6 +12,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || 'tenant-isolation-test-secret
 // network calls are made by these fail-closed tests.
 process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || 'ci-placeholder-not-used';
 const { verifyToken } = require('../backend/middleware/auth.cjs');
+const { checkUserPlan } = require('../backend/middleware/multiTenant.cjs');
 const sharedMemory = require('../backend/db/shared-memory.cjs');
 const { captureJobToVault } = require('../backend/scripts/capture-automations.cjs');
 const { searchMemories } = require('../backend/db/semantic_search.cjs');
@@ -234,4 +235,23 @@ test('knowledge capture state requires verified tenant and safe job identifiers'
   assert.match(getJobCapturePath('job_123-abc', 'tenant-a'), /tenant-a/);
   assert.deepEqual(await getRecentCapturedJobIds(), []);
   assert.deepEqual(await getRecentCapturedJobIds('global'), []);
+});
+
+test('legacy auth rejects global and default tenant JWT claims', () => {
+  for (const tenantId of ['global', 'GLOBAL', 'default', ' Default ', '']) {
+    const token = jwt.sign({ user_id: 'legacy-user', tenant_id: tenantId, role: 'user' }, process.env.JWT_SECRET);
+    const result = runAuth(token);
+    assert.equal(result.nextCalled, false, String(tenantId));
+    assert.equal(result.res.statusCode, 403, String(tenantId));
+  }
+});
+
+test('plan middleware rejects caller-supplied x-user-id without verified user context', async () => {
+  const req = { headers: { 'x-user-id': 'attacker-user' } };
+  const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+  let nextCalled = false;
+  await checkUserPlan(req, res, () => { nextCalled = true; });
+  assert.equal(nextCalled, false);
+  assert.equal(res.statusCode, 401);
+  assert.match(res.body.error, /User ID required/);
 });
