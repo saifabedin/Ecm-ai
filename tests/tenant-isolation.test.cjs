@@ -134,6 +134,14 @@ test('PostgreSQL integration: tenant A cannot read, search, reference, cite, con
     assert.ok(ownSearch.every(row => row.tenant_id === 'tenant-a'));
 
     assert.equal(await sharedMemory.citeMemory(ids.b1, 'tenant-a'), null);
+    const referenceAttempt = await sharedMemory.referenceMemory(ids.a1, ids.b1, 'cites', null, 'tenant-a');
+    assert.match(referenceAttempt, /^[0-9a-f-]{36}$/i);
+    const crossReferenceCount = await dbPool.query(
+      'SELECT COUNT(*)::int AS count FROM memory_references WHERE source_memory_id = $1 AND referenced_memory_id = $2',
+      [ids.a1, ids.b1]
+    );
+    assert.equal(crossReferenceCount.rows[0].count, 0);
+    assert.equal(await sharedMemory.scoreRelevance(ids.b1, 'private query', 'tenant-a'), 0);
     const refs = await sharedMemory.getReferences(ids.a1, 'tenant-a');
     assert.ok(refs.outgoing.every(row => row.ref_title !== 'Beta confidential note'));
     assert.ok(refs.incoming.every(row => row.ref_title !== 'Beta confidential note'));
