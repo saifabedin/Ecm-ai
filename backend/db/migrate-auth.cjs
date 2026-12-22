@@ -13,19 +13,28 @@ async function migrateAuth() {
   }
 
   try {
-    // Preflight before any DDL: never let the integer tenant migration
-    // partially mutate the active UUID brand/user schema.
-    const userColumns = await pool.query(`
-      SELECT column_name FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name = 'users'
+    // Preflight before any DDL: require the exact legacy integer identity schema.
+    const schema = await pool.query(`
+      SELECT table_name, column_name, data_type, udt_name
+      FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name IN ('users', 'tenants')
     `);
-    if (userColumns.rows.length) {
-      const columns = new Set(userColumns.rows.map(row => row.column_name));
-      if (!columns.has('id') || !columns.has('tenant_id') || columns.has('user_id') || columns.has('brand_id')) {
-        throw new Error('Blocked legacy auth migration: public.users is not the integer id/tenant_id schema. Inspect and reconcile the live schema before migrating.');
-      }
-      const tenantExists = await pool.query(`SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'tenants')`);
-      if (!tenantExists.rows[0].exists) throw new Error('Blocked legacy auth migration: users exists without the expected tenants table.');
+    const byTable = new Map();
+    for (const row of schema.rows) {
+      if (!byTable.has(row.table_name)) byTable.set(row.table_name, new Map());
+      byTable.get(row.table_name).set(row.column_name, row);
+    }
+    const users = byTable.get('users');
+    const tenants = byTable.get('tenants');
+    const isInteger = column => column && column.data_type === 'integer' && column.udt_name === 'int4';
+    if (users && (!isInteger(users.get('id')) || !isInteger(users.get('tenant_id')) || users.has('user_id') || users.has('brand_id'))) {
+      throw new Error('Blocked legacy auth migration: public.users is not the expected integer id/tenant_id schema.');
+    }
+    if (tenants && !isInteger(tenants.get('id'))) {
+      throw new Error('Blocked legacy auth migration: public.tenants.id is not integer; refusing incompatible UUID/text schema.');
+    }
+    if (users && !tenants) {
+      throw new Error('Blocked legacy auth migration: public.users exists without public.tenants.');
     }
 
     console.log("🔄 Running auth database migration...");
