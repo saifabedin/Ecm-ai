@@ -244,3 +244,16 @@ Read-only source searches covered PostgreSQL pool constructors, BullMQ queue/wor
 
 ### Disposition
 The destructive helper is now guarded with regression coverage. This source inventory narrows known connection and queue paths but cannot establish historical production environment values, deployed service set, or Neon target. P0 remains OPEN. No production database was contacted or modified; no production migration, deployment, or merge occurred.
+
+
+## Legacy migration schema-type preflight hardening (2026-12-22)
+
+A second maintenance review found that legacy auth/SaaS/BrandKit migrations checked column names but did not consistently validate PostgreSQL identifier types. A UUID `tenants.id` could therefore pass a name-only preflight and reach incompatible integer DDL.
+
+- Added `backend/db/schema-guard.cjs` with a strict PostgreSQL `integer/int4` type predicate.
+- `migrate-auth.cjs` now checks both `users.id`, `users.tenant_id`, and `tenants.id` types before any DDL; it rejects UUID/text identities and incomplete users/tenants pairs.
+- `migrate-brand-kit.cjs` now requires `public.tenants.id` to be PostgreSQL integer before creating integer tenant foreign keys.
+- `migrate-saas.cjs` now checks actual PostgreSQL types for all three identity columns, in addition to the expected column names.
+- `tests/legacy-schema-guard.test.cjs` covers integer acceptance and UUID/text/missing-column rejection.
+
+These are compatibility guards, not proof that the legacy integer schema is the canonical production identity model. They do not authorize running these migrations against production. P0 remains OPEN pending trusted production target and ownership evidence.
