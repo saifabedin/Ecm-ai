@@ -115,7 +115,7 @@ test('active UUID migration preflight rejects the production integer-tenant sche
       return { rows: [
         { table_name: 'users', column_name: 'id', data_type: 'integer' },
         { table_name: 'users', column_name: 'tenant_id', data_type: 'integer' },
-        { table_name: 'brands', column_name: 'brand_id', data_type: 'uuid' },
+        { table_name: 'brands', column_name: 'brand_id', data_type: 'uuid', udt_name: 'uuid' },
       ] };
     },
   };
@@ -128,8 +128,8 @@ test('active UUID migration preflight accepts a fresh schema and compatible UUID
     async query() {
       return { rows: [
         { table_name: 'brands', column_name: 'brand_id', data_type: 'uuid' },
-        { table_name: 'users', column_name: 'user_id', data_type: 'uuid' },
-        { table_name: 'users', column_name: 'brand_id', data_type: 'uuid' },
+        { table_name: 'users', column_name: 'user_id', data_type: 'uuid', udt_name: 'uuid' },
+        { table_name: 'users', column_name: 'brand_id', data_type: 'uuid', udt_name: 'uuid' },
       ] };
     },
   };
@@ -254,4 +254,31 @@ test('plan middleware rejects caller-supplied x-user-id without verified user co
   assert.equal(nextCalled, false);
   assert.equal(res.statusCode, 401);
   assert.match(res.body.error, /User ID required/);
+});
+
+test('active UUID migration preflight rejects UUID-looking types with non-UUID PostgreSQL UDTs', async () => {
+  const client = {
+    async query() {
+      return { rows: [
+        { table_name: 'brands', column_name: 'brand_id', data_type: 'uuid', udt_name: 'text' },
+        { table_name: 'users', column_name: 'user_id', data_type: 'uuid', udt_name: 'uuid' },
+        { table_name: 'users', column_name: 'brand_id', data_type: 'uuid', udt_name: 'uuid' },
+      ] };
+    },
+  };
+  await assert.rejects(assertCompatibleSchema(client), /Blocked active UUID-brand migration/i);
+});
+
+test('active UUID migration preflight rejects mixed legacy identity columns', async () => {
+  const client = {
+    async query() {
+      return { rows: [
+        { table_name: 'brands', column_name: 'brand_id', data_type: 'uuid', udt_name: 'uuid' },
+        { table_name: 'users', column_name: 'user_id', data_type: 'uuid', udt_name: 'uuid' },
+        { table_name: 'users', column_name: 'brand_id', data_type: 'uuid', udt_name: 'uuid' },
+        { table_name: 'users', column_name: 'tenant_id', data_type: 'integer', udt_name: 'int4' },
+      ] };
+    },
+  };
+  await assert.rejects(assertCompatibleSchema(client), /Blocked active UUID-brand migration/i);
 });
