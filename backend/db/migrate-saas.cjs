@@ -12,7 +12,7 @@ async function migrateSaas() {
   }
   // Refuse incompatible UUID brand/user databases before opening a DDL transaction.
   const schema = await pool.query(`
-    SELECT table_name, column_name FROM information_schema.columns
+    SELECT table_name, column_name, data_type, udt_name FROM information_schema.columns
     WHERE table_schema = 'public' AND table_name IN ('users', 'tenants')
   `);
   const byTable = new Map();
@@ -22,7 +22,18 @@ async function migrateSaas() {
   }
   const users = byTable.get('users');
   const tenants = byTable.get('tenants');
-  if (!users || !users.has('id') || !users.has('tenant_id') || users.has('user_id') || users.has('brand_id') || !tenants || !tenants.has('id')) {
+  // Keep actual PostgreSQL types, not only column names, in the preflight.
+  const columns = new Map();
+  for (const row of schema.rows) {
+    if (!columns.has(row.table_name)) columns.set(row.table_name, new Map());
+    columns.get(row.table_name).set(row.column_name, row);
+  }
+  const userColumns = columns.get('users');
+  const tenantColumns = columns.get('tenants');
+  const isInteger = column => column && column.data_type === 'integer' && column.udt_name === 'int4';
+  if (!users || !users.has('id') || !users.has('tenant_id') || users.has('user_id') || users.has('brand_id') ||
+      !tenants || !tenants.has('id') ||
+      !isInteger(userColumns?.get('id')) || !isInteger(userColumns?.get('tenant_id')) || !isInteger(tenantColumns?.get('id'))) {
     throw new Error('Blocked legacy SaaS migration: expected integer users(id, tenant_id) and tenants(id) schema. Inspect and reconcile the live schema before migrating.');
   }
   const client = await pool.connect();
