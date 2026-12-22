@@ -294,3 +294,11 @@ The BrandKit migration now propagates preflight/DDL errors and exits non-zero in
 - `backend/middleware/auth.cjs` now validates JWT tenant claims through the shared tenant-context validator. Missing, blank, malformed, `global`, and `default` tenant claims are rejected with HTTP 403 before request identity is attached.
 - `backend/middleware/multiTenant.cjs` no longer falls back to caller-controlled `x-user-id`; plan checks require the authenticated `req.user.id`.
 - Regression tests cover sentinel tenant JWTs and a header-only user identity attempt. These checks do not replace route-level tenant ownership tests.
+
+
+### P0-A7 — Active UUID migration identity preflight (implemented)
+
+- The active UUID-brand migration now validates both PostgreSQL `data_type` and `udt_name` for `users.user_id`, `users.brand_id`, and `brands.brand_id`.
+- It rejects mixed legacy identity columns (`users.id`, `users.tenant_id`, or `brands.id`) rather than accepting a partially overlapping identity model.
+- Tests cover non-UUID UDT metadata and mixed legacy/UUID identity columns. The existing integer-tenant production shape remains blocked.
+- This is a preflight safeguard only; it does not choose the canonical production identity system.
