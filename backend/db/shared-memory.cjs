@@ -41,7 +41,7 @@ async function writeMemory({
   tenantId,
 }) {
   if (!pool) throw new Error('Database disabled');
-  requireTenantId(tenantId);
+  tenantId = requireTenantId(tenantId);
   if (parentId) {
     const parent = await pool.query('SELECT 1 FROM shared_memory WHERE id = $1 AND tenant_id = $2', [parentId, tenantId]);
     if (!parent.rows.length) throw new Error('Parent memory does not belong to the authenticated tenant');
@@ -75,7 +75,7 @@ async function writeMemory({
 
 // ─── READ MEMORY ────────────────────────────────────────────────
 async function readMemory(memoryId, tenantId) {
-  requireTenantId(tenantId);
+  tenantId = requireTenantId(tenantId);
   if (!pool) throw new Error('Database disabled');
   const res = await pool.query(
     `SELECT * FROM shared_memory WHERE id = $1 AND tenant_id = $2`, [memoryId, tenantId]
@@ -84,7 +84,7 @@ async function readMemory(memoryId, tenantId) {
 }
 
 async function listMemory({ agentId, memoryType, tenantId, limit = 50, offset = 0 }) {
-  requireTenantId(tenantId);
+  tenantId = requireTenantId(tenantId);
   if (!pool) throw new Error('Database disabled');
   let query = `SELECT * FROM shared_memory WHERE tenant_id = $1`;
   const params = [tenantId];
@@ -108,7 +108,7 @@ async function listMemory({ agentId, memoryType, tenantId, limit = 50, offset = 
 
 // ─── SEARCH MEMORY (semantic) ──────────────────────────────────
 async function searchMemory(query, { tenantId, limit = 10, memoryType, agentId } = {}) {
-  requireTenantId(tenantId);
+  tenantId = requireTenantId(tenantId);
   if (!pool) throw new Error('Database disabled');
 
   let embedding;
@@ -145,7 +145,7 @@ async function searchMemory(query, { tenantId, limit = 10, memoryType, agentId }
 
 // ─── REFERENCE MEMORY ──────────────────────────────────────────
 async function referenceMemory(sourceId, referencedId, referenceType, context = null, tenantId) {
-  requireTenantId(tenantId);
+  tenantId = requireTenantId(tenantId);
   if (!pool) throw new Error('Database disabled');
   const id = uuidv4();
   await pool.query(
@@ -160,7 +160,7 @@ async function referenceMemory(sourceId, referencedId, referenceType, context = 
 }
 
 async function getReferences(memoryId, tenantId) {
-  requireTenantId(tenantId);
+  tenantId = requireTenantId(tenantId);
   if (!pool) throw new Error('Database disabled');
   const outgoing = await pool.query(
     `SELECT mr.*, sm.title as ref_title, sm.agent_name as ref_agent, sm.memory_type as ref_type
@@ -230,7 +230,7 @@ async function detectConflicts(newMemoryId, memoryType, content, tenantId) {
 }
 
 async function listConflicts({ tenantId, severity, unresolved = true } = {}) {
-  requireTenantId(tenantId);
+  tenantId = requireTenantId(tenantId);
   if (!pool) throw new Error('Database disabled');
   let q = `
     SELECT mc.*, sm1.title as title_a, sm1.agent_name as agent_a,
@@ -250,7 +250,7 @@ async function listConflicts({ tenantId, severity, unresolved = true } = {}) {
 }
 
 async function resolveConflict(conflictId, resolution, resolvedBy, tenantId) {
-  requireTenantId(tenantId);
+  tenantId = requireTenantId(tenantId);
   if (!pool) throw new Error('Database disabled');
   await pool.query(
     `UPDATE memory_conflicts mc SET resolution = $1, resolved_by = $2, resolved_at = NOW()
@@ -264,7 +264,7 @@ async function resolveConflict(conflictId, resolution, resolvedBy, tenantId) {
 
 // ─── RELEVANCE SCORING ─────────────────────────────────────────
 async function scoreRelevance(memoryId, contextQuery, tenantId) {
-  requireTenantId(tenantId);
+  tenantId = requireTenantId(tenantId);
   if (!pool) throw new Error('Database disabled');
   const mem = await readMemory(memoryId, tenantId);
   if (!mem) return 0;
@@ -307,7 +307,7 @@ async function scoreRelevance(memoryId, contextQuery, tenantId) {
 }
 
 async function getRelevantMemory(query, { tenantId, memoryType, limit = 5 } = {}) {
-  requireTenantId(tenantId);
+  tenantId = requireTenantId(tenantId);
   const results = await searchMemory(query, { tenantId, limit: limit * 2, memoryType });
   const scored = [];
   for (const mem of results) {
@@ -319,9 +319,13 @@ async function getRelevantMemory(query, { tenantId, memoryType, limit = 5 } = {}
 
 // ─── VAULT SYNC ────────────────────────────────────────────────
 async function syncToVault({ id, agentId, agentName, memoryType, title, content, confidence, relatedGraphNodes, tags, tenantId }) {
+  tenantId = requireTenantId(tenantId);
   try {
     const folder = VAULT_FOLDER_MAP[memoryType] || '12-Memory';
-    const fileName = `${agentId}-${memoryType}-${id}.md`;
+    const safeAgentId = String(agentId || 'agent').replace(/[^A-Za-z0-9_-]/g, '_');
+    const safeMemoryType = String(memoryType || 'memory').replace(/[^A-Za-z0-9_-]/g, '_');
+    const safeId = String(id || uuidv4()).replace(/[^A-Za-z0-9_-]/g, '_');
+    const fileName = `${safeAgentId}-${safeMemoryType}-${safeId}.md`;
     const vaultPath = path.join(VAULT_ROOT, 'tenants', String(tenantId), folder, fileName);
     fs.mkdirSync(path.dirname(vaultPath), { recursive: true });
 
@@ -370,7 +374,7 @@ async function syncToVault({ id, agentId, agentName, memoryType, title, content,
 
 // ─── STATS ─────────────────────────────────────────────────────
 async function getStats(tenantId) {
-  requireTenantId(tenantId);
+  tenantId = requireTenantId(tenantId);
   if (!pool) throw new Error('Database disabled');
 
   const total = await pool.query(`SELECT COUNT(*) FROM shared_memory WHERE tenant_id = $1`, [tenantId]);
