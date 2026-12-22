@@ -68,6 +68,33 @@ test('shared-memory reads fail closed without an explicit tenant', async () => {
   await assert.rejects(sharedMemory.resolveConflict('conflict-id', 'resolution', 'user'), /tenant context/i);
 });
 
+test('shared-memory vault sync validates tenant scope before filesystem writes', async () => {
+  await assert.rejects(sharedMemory.syncToVault({
+    id: 'memory-1',
+    agentId: 'agent-1',
+    agentName: 'Agent',
+    memoryType: 'research',
+    title: 'Test',
+    content: {},
+    confidence: 0.8,
+    relatedGraphNodes: [],
+    tags: [],
+    tenantId: '../outside',
+  }), /Invalid tenant identifier/i);
+  await assert.rejects(sharedMemory.syncToVault({
+    id: 'memory-1',
+    agentId: 'agent-1',
+    agentName: 'Agent',
+    memoryType: 'research',
+    title: 'Test',
+    content: {},
+    confidence: 0.8,
+    relatedGraphNodes: [],
+    tags: [],
+    tenantId: 'global',
+  }), /tenant context/i);
+});
+
 test('shared-memory never treats the global sentinel as a tenant', async () => {
   await assert.rejects(sharedMemory.listMemory({ tenantId: 'global' }), /tenant context/i);
   await assert.rejects(sharedMemory.searchMemory('secret query', { tenantId: 'global' }), /tenant context/i);
