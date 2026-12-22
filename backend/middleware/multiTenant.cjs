@@ -52,7 +52,7 @@ async function getUserUsage(userId, month = new Date().getMonth(), year = new Da
 
 async function checkUserPlan(req, res, next) {
   try {
-    const userId = req.user?.id || req.headers["x-user-id"];
+    const userId = req.user?.id;
 
     if (!userId) {
       return res.status(401).json({
