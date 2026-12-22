@@ -148,15 +148,16 @@ async function referenceMemory(sourceId, referencedId, referenceType, context = 
   tenantId = requireTenantId(tenantId);
   if (!pool) throw new Error('Database disabled');
   const id = uuidv4();
-  await pool.query(
+  const inserted = await pool.query(
     `INSERT INTO memory_references (id, source_memory_id, referenced_memory_id, reference_type, context)
      SELECT $1,$2,$3,$4,$5
      WHERE EXISTS (SELECT 1 FROM shared_memory WHERE id = $2 AND tenant_id = $6)
        AND EXISTS (SELECT 1 FROM shared_memory WHERE id = $3 AND tenant_id = $6)
-     ON CONFLICT (source_memory_id, referenced_memory_id, reference_type) DO NOTHING`,
+     ON CONFLICT (source_memory_id, referenced_memory_id, reference_type) DO NOTHING
+     RETURNING id`,
     [id, sourceId, referencedId, referenceType, context, tenantId]
   );
-  return id;
+  return inserted.rows[0]?.id || null;
 }
 
 async function getReferences(memoryId, tenantId) {
