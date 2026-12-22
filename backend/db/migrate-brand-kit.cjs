@@ -13,11 +13,11 @@ async function migrateBrandKit() {
 
   try {
     const tenantSchema = await pool.query(`
-      SELECT column_name FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name = 'tenants'
+      SELECT data_type, udt_name FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'tenants' AND column_name = 'id'
     `);
-    if (!tenantSchema.rows.some(row => row.column_name === 'id')) {
-      throw new Error('Blocked BrandKit migration: expected integer tenants(id) schema.');
+    if (!tenantSchema.rows.some(row => row.data_type === 'integer' && row.udt_name === 'int4')) {
+      throw new Error('Blocked BrandKit migration: public.tenants.id must be integer; refusing incompatible UUID/text schema.');
     }
 
     console.log("[BrandKit] Running brand_kits table migration...");
