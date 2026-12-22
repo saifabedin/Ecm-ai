@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { isPostgresIntegerColumn, hasLegacyIntegerIdentitySchema } = require('../backend/db/schema-guard.cjs');
+const { isPostgresIntegerColumn, hasLegacyIntegerIdentitySchema, isTenantOwnershipValue } = require('../backend/db/schema-guard.cjs');
 
 test('legacy migration schema guard accepts PostgreSQL integer columns', () => {
   assert.equal(isPostgresIntegerColumn({ data_type: 'integer', udt_name: 'int4' }), true);
@@ -38,4 +38,16 @@ test('legacy migration identity preflight rejects UUID, text, and incomplete ide
   )), false);
   assert.equal(hasLegacyIntegerIdentitySchema(valid.slice(0, 2)), false);
   assert.equal(hasLegacyIntegerIdentitySchema(null), false);
+});
+
+test('tenant ownership guard rejects null, blank, global, and default sentinels', () => {
+  for (const value of [null, undefined, '', '   ', 'global', ' GLOBAL ', 'default', ' Default ']) {
+    assert.equal(isTenantOwnershipValue(value), false, String(value));
+  }
+});
+
+test('tenant ownership guard accepts concrete tenant identifiers', () => {
+  assert.equal(isTenantOwnershipValue(42), true);
+  assert.equal(isTenantOwnershipValue('tenant-a'), true);
+  assert.equal(isTenantOwnershipValue('brand_123'), true);
 });
