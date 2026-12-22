@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { isPostgresIntegerColumn, hasLegacyIntegerIdentitySchema, isTenantOwnershipValue } = require('../backend/db/schema-guard.cjs');
+const { isPostgresIntegerColumn, hasLegacyIntegerIdentitySchema, isTenantOwnershipValue, hasCompatibleSharedMemorySchema } = require('../backend/db/schema-guard.cjs');
 
 test('legacy migration schema guard accepts PostgreSQL integer columns', () => {
   assert.equal(isPostgresIntegerColumn({ data_type: 'integer', udt_name: 'int4' }), true);
@@ -50,4 +50,48 @@ test('tenant ownership guard accepts concrete tenant identifiers', () => {
   assert.equal(isTenantOwnershipValue(42), true);
   assert.equal(isTenantOwnershipValue('tenant-a'), true);
   assert.equal(isTenantOwnershipValue('brand_123'), true);
+});
+
+test('shared-memory schema guard accepts the complete required PostgreSQL shape', () => {
+  const columns = [
+    ['id', 'uuid', 'uuid'],
+    ['agent_id', 'text', 'text'],
+    ['agent_name', 'text', 'text'],
+    ['memory_type', 'text', 'text'],
+    ['title', 'text', 'text'],
+    ['content', 'jsonb', 'jsonb'],
+    ['confidence', 'numeric', 'numeric'],
+    ['related_graph_nodes', 'ARRAY', '_text'],
+    ['tags', 'ARRAY', '_text'],
+    ['parent_id', 'uuid', 'uuid'],
+    ['embedding', 'USER-DEFINED', 'vector'],
+    ['tenant_id', 'text', 'text'],
+    ['created_at', 'timestamp with time zone', 'timestamptz'],
+    ['updated_at', 'timestamp with time zone', 'timestamptz']
+  ].map(([column_name, data_type, udt_name]) => ({ column_name, data_type, udt_name }));
+  assert.equal(hasCompatibleSharedMemorySchema(columns), true);
+});
+
+test('shared-memory schema guard rejects missing or incompatible column types', () => {
+  const columns = [
+    ['id', 'uuid', 'uuid'],
+    ['agent_id', 'text', 'text'],
+    ['agent_name', 'text', 'text'],
+    ['memory_type', 'text', 'text'],
+    ['title', 'text', 'text'],
+    ['content', 'jsonb', 'jsonb'],
+    ['confidence', 'numeric', 'numeric'],
+    ['related_graph_nodes', 'ARRAY', '_text'],
+    ['tags', 'ARRAY', '_text'],
+    ['parent_id', 'uuid', 'uuid'],
+    ['embedding', 'USER-DEFINED', 'vector'],
+    ['tenant_id', 'text', 'text'],
+    ['created_at', 'timestamp with time zone', 'timestamptz'],
+    ['updated_at', 'timestamp with time zone', 'timestamptz']
+  ].map(([column_name, data_type, udt_name]) => ({ column_name, data_type, udt_name }));
+  assert.equal(hasCompatibleSharedMemorySchema(columns.slice(1)), false);
+  assert.equal(hasCompatibleSharedMemorySchema(columns.map(column =>
+    column.column_name === 'tenant_id' ? { ...column, data_type: 'uuid', udt_name: 'uuid' } : column
+  )), false);
+  assert.equal(hasCompatibleSharedMemorySchema(null), false);
 });
