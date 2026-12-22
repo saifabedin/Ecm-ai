@@ -130,7 +130,7 @@ test('active UUID migration preflight accepts a fresh schema and compatible UUID
   const client = {
     async query() {
       return { rows: [
-        { table_name: 'brands', column_name: 'brand_id', data_type: 'uuid' },
+        { table_name: 'brands', column_name: 'brand_id', data_type: 'uuid', udt_name: 'uuid' },
         { table_name: 'users', column_name: 'user_id', data_type: 'uuid', udt_name: 'uuid' },
         { table_name: 'users', column_name: 'brand_id', data_type: 'uuid', udt_name: 'uuid' },
       ] };
