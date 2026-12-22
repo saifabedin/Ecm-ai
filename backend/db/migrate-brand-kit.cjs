@@ -4,6 +4,7 @@ const { join } = require('path');
 dotenv.config({ path: join(__dirname, '../.env') });
 
 const pool = require('./client.cjs');
+const { isPostgresIntegerColumn } = require('./schema-guard.cjs');
 
 async function migrateBrandKit() {
   if (!pool) {
@@ -16,7 +17,7 @@ async function migrateBrandKit() {
       SELECT data_type, udt_name FROM information_schema.columns
       WHERE table_schema = 'public' AND table_name = 'tenants' AND column_name = 'id'
     `);
-    if (!tenantSchema.rows.some(row => row.data_type === 'integer' && row.udt_name === 'int4')) {
+    if (!tenantSchema.rows.some(row => isPostgresIntegerColumn(row))) {
       throw new Error('Blocked BrandKit migration: public.tenants.id must be integer; refusing incompatible UUID/text schema.');
     }
 
