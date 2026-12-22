@@ -279,3 +279,11 @@ The BrandKit migration now propagates preflight/DDL errors and exits non-zero in
 - The shared-memory migration now checks tenant IDs after trimming and case-folding, rejecting NULL, blank, `global`, and `default` values before any DDL.
 - The reusable tenant ownership predicate has regression coverage for missing/sentinel and concrete tenant identifiers.
 - This guard does not classify the existing 31 production `global` rows or assign owners. Those rows remain blocked pending trusted provenance or an explicit quarantine decision.
+
+
+### P0-A3 — Existing shared-memory schema drift preflight (implemented)
+
+- Before any extension/table/index DDL, the shared-memory migration now verifies every required existing `shared_memory` column and PostgreSQL type against its declared UUID, text, JSONB, numeric, text-array, timestamp, and pgvector shape.
+- Missing columns or incompatible types (including a non-text tenant identifier) stop the migration before DDL.
+- Pure schema-guard tests cover the complete expected shape, a missing required column, and an incompatible tenant type.
+- This check is intentionally strict; an existing schema that differs must be reconciled explicitly rather than silently accepted by `CREATE TABLE IF NOT EXISTS`.
