@@ -13,7 +13,17 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || 'tenant-isolation-test-secret
 process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || 'ci-placeholder-not-used';
 const { verifyToken } = require('../backend/middleware/auth.cjs');
 const { checkUserPlan } = require('../backend/middleware/multiTenant.cjs');
+// Force semantic embedding to fail deterministically so the real PostgreSQL
+// keyword-search fallback is exercised without external API/network access.
+const embeddingsPath = require.resolve('../backend/ai/embeddings.cjs');
+require.cache[embeddingsPath] = {
+  id: embeddingsPath,
+  filename: embeddingsPath,
+  loaded: true,
+  exports: { getEmbedding: async () => { throw new Error('integration test: use keyword fallback'); } },
+};
 const sharedMemory = require('../backend/db/shared-memory.cjs');
+const dbPool = require('../backend/db/client.cjs');
 const { captureJobToVault } = require('../backend/scripts/capture-automations.cjs');
 const { searchMemories } = require('../backend/db/semantic_search.cjs');
 const legacyMemory = require('../backend/db/memory.cjs');
@@ -54,6 +64,94 @@ test('legacy middleware attaches only verified tenant identity', () => {
   const result = runAuth(token);
   assert.equal(result.nextCalled, true);
   assert.equal(result.req.user.tenant_id, 42);
+});
+
+test('PostgreSQL integration: tenant A cannot read, search, reference, cite, conflict-read, resolve, or count tenant B data', {
+  skip: !dbPool || process.env.NODE_ENV !== 'test' || !/127\\.0\\.0\\.1|localhost/.test(process.env.DATABASE_URL || ''),
+}, async () => {
+  // This suite is restricted to the disposable loopback CI test database.
+  const ids = {
+    a1: 'a1000000-0000-4000-8000-000000000001',
+    a2: 'a2000000-0000-4000-8000-000000000002',
+    b1: 'b1000000-0000-4000-8000-000000000003',
+    ownConflict: 'c1000000-0000-4000-8000-000000000004',
+    crossConflict: 'c2000000-0000-4000-8000-000000000005',
+  };
+  try {
+    await dbPool.query('DROP TABLE IF EXISTS memory_references, memory_conflicts, shared_memory CASCADE');
+    await dbPool.query(`
+      CREATE TABLE shared_memory (
+        id UUID PRIMARY KEY, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL,
+        memory_type TEXT NOT NULL, title TEXT NOT NULL, content JSONB NOT NULL,
+        confidence NUMERIC NOT NULL DEFAULT 0.8, related_graph_nodes TEXT[] DEFAULT '{}',
+        tags TEXT[] DEFAULT '{}', parent_id UUID, embedding TEXT, tenant_id TEXT NOT NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await dbPool.query(`
+      CREATE TABLE memory_references (
+        id UUID PRIMARY KEY, source_memory_id UUID NOT NULL, referenced_memory_id UUID NOT NULL,
+        reference_type TEXT NOT NULL, context TEXT, created_at TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE(source_memory_id, referenced_memory_id, reference_type)
+      )
+    `);
+    await dbPool.query(`
+      CREATE TABLE memory_conflicts (
+        id UUID PRIMARY KEY, memory_a_id UUID NOT NULL, memory_b_id UUID NOT NULL,
+        conflict_type TEXT NOT NULL, severity TEXT NOT NULL DEFAULT 'low',
+        resolution TEXT, resolved_by TEXT, resolved_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await dbPool.query(`
+      INSERT INTO shared_memory (id, agent_id, agent_name, memory_type, title, content, tenant_id)
+      VALUES
+        ($1, 'agent-a', 'Agent A', 'research', 'Alpha private note', '{"body":"alpha-only"}', 'tenant-a'),
+        ($2, 'agent-a', 'Agent A', 'research', 'Alpha related note', '{"body":"alpha-related"}', 'tenant-a'),
+        ($3, 'agent-b', 'Agent B', 'research', 'Beta confidential note', '{"body":"beta-secret-marker"}', 'tenant-b')
+    `, [ids.a1, ids.a2, ids.b1]);
+    await dbPool.query(`
+      INSERT INTO memory_conflicts (id, memory_a_id, memory_b_id, conflict_type, severity)
+      VALUES ($1, $2, $3, 'contradiction', 'high'), ($4, $2, $5, 'contradiction', 'critical')
+    `, [ids.ownConflict, ids.a1, ids.a2, ids.crossConflict, ids.b1]);
+    await dbPool.query(`
+      INSERT INTO memory_references (id, source_memory_id, referenced_memory_id, reference_type)
+      VALUES ('d1000000-0000-4000-8000-000000000006', $1, $2, 'supports'),
+             ('d2000000-0000-4000-8000-000000000007', $1, $3, 'cites')
+    `, [ids.a1, ids.a2, ids.b1]);
+
+    assert.equal((await sharedMemory.readMemory(ids.b1, 'tenant-a')), null);
+    assert.equal((await sharedMemory.readMemory(ids.b1, 'tenant-b')).tenant_id, 'tenant-b');
+
+    const listed = await sharedMemory.listMemory({ tenantId: 'tenant-a' });
+    assert.equal(listed.total, 2);
+    assert.ok(listed.memories.every(row => row.tenant_id === 'tenant-a'));
+
+    const searched = await sharedMemory.searchMemory('confidential', { tenantId: 'tenant-a' });
+    assert.equal(searched.length, 0);
+    const ownSearch = await sharedMemory.searchMemory('Alpha', { tenantId: 'tenant-a' });
+    assert.equal(ownSearch.length, 2);
+    assert.ok(ownSearch.every(row => row.tenant_id === 'tenant-a'));
+
+    assert.equal(await sharedMemory.citeMemory(ids.b1, 'tenant-a'), null);
+    const refs = await sharedMemory.getReferences(ids.a1, 'tenant-a');
+    assert.ok(refs.outgoing.every(row => row.ref_title !== 'Beta confidential note'));
+    assert.ok(refs.incoming.every(row => row.ref_title !== 'Beta confidential note'));
+
+    const conflicts = await sharedMemory.listConflicts({ tenantId: 'tenant-a' });
+    assert.deepEqual(conflicts.map(row => row.id), [ids.ownConflict]);
+    await sharedMemory.resolveConflict(ids.crossConflict, 'should-not-update', 'tenant-a-user', 'tenant-a');
+    const crossAfter = await dbPool.query('SELECT resolved_at, resolution FROM memory_conflicts WHERE id = $1', [ids.crossConflict]);
+    assert.equal(crossAfter.rows[0].resolved_at, null);
+    assert.equal(crossAfter.rows[0].resolution, null);
+
+    const stats = await sharedMemory.getStats('tenant-a');
+    assert.equal(stats.totalMemories, 2);
+    assert.equal(stats.unresolvedConflicts, 1);
+    assert.equal(stats.recentReferences, 1);
+  } finally {
+    await dbPool.query('DROP TABLE IF EXISTS memory_references, memory_conflicts, shared_memory CASCADE');
+  }
 });
 
 test('shared-memory reads fail closed without an explicit tenant', async () => {
