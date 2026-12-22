@@ -13,4 +13,10 @@ function hasLegacyIntegerIdentitySchema(rows) {
   return required.size === 0;
 }
 
+function isTenantOwnershipValue(value) {
+  if (value === null || value === undefined) return false;
+  const normalized = String(value).trim().toLowerCase();
+  return normalized.length > 0 && normalized !== 'global' && normalized !== 'default';
+}
+
 module.exports = { isPostgresIntegerColumn, hasLegacyIntegerIdentitySchema };
