@@ -5,6 +5,7 @@ const { closeTestResources } = require('./helpers/close-resources.cjs');
 
 after(closeTestResources);
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const jwt = require('jsonwebtoken');
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'tenant-isolation-test-secret';
@@ -162,6 +163,15 @@ test('PostgreSQL integration: tenant A cannot read, search, reference, cite, con
   } finally {
     await dbPool.query('DROP TABLE IF EXISTS memory_references, memory_conflicts, shared_memory CASCADE');
   }
+});
+
+test('legacy memory vault paths cannot escape their tenant directory', () => {
+  const tenantRoot = path.resolve(__dirname, '../vault/ECM-Knowledge-Brain/tenants/tenant-a');
+  const target = legacyMemory.getVaultPath('tenant-a', '../../outside', '../../escape');
+  const relative = path.relative(tenantRoot, target);
+  assert.ok(!relative.startsWith('..'));
+  assert.ok(!path.isAbsolute(relative));
+  assert.match(path.basename(target), /^_+_+outside-_+_+escape\\.md$/);
 });
 
 test('shared-memory reads fail closed without an explicit tenant', async () => {
