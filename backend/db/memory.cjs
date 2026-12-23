@@ -36,7 +36,15 @@ function getVaultPath(brandId, type, id) {
     'default': '12-Memory'
   };
   const folder = folderMap[type] || folderMap['default'];
-  return path.join(VAULT_ROOT, 'tenants', safeBrandId, folder, `${type}-${id}.md`);
+  const safeType = String(type || 'default').replace(/[^A-Za-z0-9_-]/g, '_');
+  const safeId = String(id || uuidv4()).replace(/[^A-Za-z0-9_-]/g, '_');
+  const tenantRoot = path.resolve(VAULT_ROOT, 'tenants', safeBrandId);
+  const targetPath = path.resolve(tenantRoot, folder, `${safeType}-${safeId}.md`);
+  const relativePath = path.relative(tenantRoot, targetPath);
+  if (relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
+    throw new Error('Memory vault path escaped tenant directory');
+  }
+  return targetPath;
 }
 
 async function saveRun(_jobId, _input, _output) {
@@ -98,5 +106,6 @@ module.exports = {
   saveRun,
   getMemory,
   saveMemory,
-  syncMemoryToVault
+  syncMemoryToVault,
+  getVaultPath
 };
