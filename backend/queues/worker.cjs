@@ -70,7 +70,7 @@ const worker = new Worker(
       await logJob({
         job_id: jobId,
         job_type: jobType,
-        tenant_id,
+        tenant_id: verifiedTenantId,
         status: 'processing',
         input: data,
       });
@@ -103,7 +103,7 @@ const worker = new Worker(
       await logJob({
         job_id: jobId,
         job_type: jobType,
-        tenant_id,
+        tenant_id: verifiedTenantId,
         status: result.success ? 'completed' : 'failed',
         input: data,
         output: result,
