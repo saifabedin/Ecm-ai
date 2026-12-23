@@ -140,7 +140,9 @@ test('PostgreSQL integration: tenant A cannot read, search, reference, cite, con
       'SELECT COUNT(*)::int AS count FROM memory_references WHERE source_memory_id = $1 AND referenced_memory_id = $2',
       [ids.a1, ids.b1]
     );
-    assert.equal(crossReferenceCount.rows[0].count, 0);
+    // The fixture deliberately contains one pre-existing cross-tenant edge;
+    // the rejected API call must not add a second one.
+    assert.equal(crossReferenceCount.rows[0].count, 1);
     assert.equal(await sharedMemory.scoreRelevance(ids.b1, 'private query', 'tenant-a'), 0);
     const refs = await sharedMemory.getReferences(ids.a1, 'tenant-a');
     assert.ok(refs.outgoing.every(row => row.ref_title !== 'Beta confidential note'));
