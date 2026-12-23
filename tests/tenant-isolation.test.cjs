@@ -36,7 +36,7 @@ const { attachBrandContext } = require('../backend/middleware/brandContext.cjs')
 const { runOrchestrator } = require('../backend/controllers/orchestrator.cjs');
 const draftsController = require('../backend/controllers/drafts.cjs');
 const { PerformanceEngine } = require('../backend/analytics/performance-engine.cjs');
-const { isJobOwnedByTenant } = require('../backend/queues/jobQueue.cjs');
+const { isJobOwnedByTenant, addJob } = require('../backend/queues/jobQueue.cjs');
 const { getJobCapturePath, getRecentCapturedJobIds } = require('../backend/scripts/knowledge-brain-helper.cjs');
 
 function runAuth(token) {
@@ -162,6 +162,14 @@ test('PostgreSQL integration: tenant A cannot read, search, reference, cite, con
     assert.equal(stats.recentReferences, 1);
   } finally {
     await dbPool.query('DROP TABLE IF EXISTS memory_references, memory_conflicts, shared_memory CASCADE');
+  }
+});
+
+test('queue producer rejects missing, sentinel, and malformed tenants before enqueue', async () => {
+  for (const tenantId of [undefined, null, '', 'global', 'DEFAULT', '../tenant-b']) {
+    const result = await addJob('tenant-isolation-test', { tenant_id: tenantId });
+    assert.equal(result.success, false);
+    assert.match(result.error, /tenant/i);
   }
 });
 
