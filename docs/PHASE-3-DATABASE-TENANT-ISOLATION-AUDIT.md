@@ -310,3 +310,22 @@ The BrandKit migration now propagates preflight/DDL errors and exits non-zero in
 - Hardened the shared-memory tenant validator to reject case/whitespace variants of `global` and `default`, with regression coverage.
 - The repository's current test harness does not yet provide an isolated shared-memory schema fixture that can execute paired tenant-A/tenant-B database operations. A static source review and missing-tenant tests are not equivalent to an end-to-end cross-tenant denial test.
 - **Remaining acceptance gate:** add/run an isolated PostgreSQL integration fixture that seeds two tenants and proves A cannot read, search, reference, cite, conflict-read/resolve, update, or enumerate B's records, and vice versa. Until that is verified, P0-A6 remains open.
+
+## Follow-up P0 queue and filesystem boundary review (2026-12-23)
+
+The PostgreSQL tenant-A/tenant-B integration suite now executes in CI rather than being skipped. The branch-head run for commit `575d29c` passed all four jobs (syntax, test, lint, build; run 51379624096). Its PostgreSQL test covers tenant-scoped read/list/keyword search/citation/reference insertion/reference enumeration/conflict listing and resolution/relevance/statistics against a disposable CI PostgreSQL service. This is test-fixture evidence only; it does not establish production row ownership.
+
+A subsequent worker/queue/filesystem review identified and remediated:
+1. Worker success/failure job-log writes now pass the validated `verifiedTenantId` rather than the raw queue-envelope value.
+2. Legacy memory vault path construction now sanitizes both memory type and record ID and verifies the resolved target remains beneath `vault/ECM-Knowledge-Brain/tenants/<tenant>`.
+3. Queue producer regression tests now verify missing, null, blank, global/default, and malformed tenant values are rejected before queue creation/enqueue.
+4. A regression test verifies malicious type/ID path segments cannot escape a tenant's vault directory.
+
+Commits: `a2ddbfb` (worker log tenant normalization), `931608c` (vault path containment), `7b6c304` (path traversal test), and `ffff50d` (queue producer tenant rejection tests). CI for the latest commits is pending; do not treat these additions as verified until the latest branch-head run completes.
+
+The duplicate Engine 9 Redis/Queue constructor remains a reliability/configuration item for P1; it still validates and embeds tenant context. No production database was contacted or modified, no production migration/deployment occurred, and `main` remains untouched.
+
+### P0-A6 status update
+
+The disposable PostgreSQL integration test is now passing on run 51379624096 for the covered shared-memory operations. This closes the earlier missing-test-harness gap for those operations, but does not prove every API route or every production table is tenant-isolated. Continue route/data-module inventory and retain P0-A6 as open until all reachable paths are covered and production ownership/runtime evidence is resolved.
+
