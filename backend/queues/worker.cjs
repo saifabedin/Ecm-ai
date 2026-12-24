@@ -160,7 +160,7 @@ return result;
         await logJob({
           job_id: jobId,
           job_type: jobType,
-          tenant_id,
+          tenant_id: verifiedTenantId,
           status: 'failed',
           input: data,
           error: error.message,
