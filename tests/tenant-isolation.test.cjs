@@ -31,7 +31,7 @@ const legacyMemory = require('../backend/db/memory.cjs');
 process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://test:test@127.0.0.1:5432/ecm_test';
 const { assertCompatibleSchema } = require('../src/database/migrate.js');
 const { requireTenantId } = require('../backend/utils/tenantContext.cjs');
-const { createWorkerJobContext } = require('../backend/queues/worker-job-context.cjs');
+const { createWorkerJobContext, createWorkerFailureLog } = require('../backend/queues/worker-job-context.cjs');
 const { getVaultPath } = require('../backend/scripts/capture-automations.cjs');
 const { verifyBrandOwnership } = require('../src/middleware/brandId.js');
 const { requireBrandId: requireLegacyBrandId } = require('../backend/middleware/requireBrandId.cjs');
@@ -418,6 +418,22 @@ test('worker preserves the verified tenant across normalized processing context'
     correlationId: 'corr-test',
     tenant_id: 'tenant-a',
   });
+});
+
+test('worker failure logs retain the verified tenant and original processing error', () => {
+  const context = createWorkerJobContext({
+    id: 'job-failure-a',
+    name: 'research',
+    data: { tenant_id: 'tenant-a', prompt: 'private input' },
+  });
+  const failure = createWorkerFailureLog(context, new Error('agent processing failed'));
+  assert.equal(failure.job_id, 'job-failure-a');
+  assert.equal(failure.job_type, 'research');
+  assert.equal(failure.tenant_id, 'tenant-a');
+  assert.equal(failure.status, 'failed');
+  assert.equal(failure.input.tenant_id, 'tenant-a');
+  assert.equal(failure.error, 'agent processing failed');
+  assert.throws(() => createWorkerFailureLog(null, new Error('bad context')), /verified tenant context/i);
 });
 
 test('worker derives a correlation ID and rejects malformed queue envelopes', () => {
