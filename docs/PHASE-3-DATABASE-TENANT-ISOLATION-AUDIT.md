@@ -508,3 +508,11 @@ The project owner confirmed that Neon project **Content systm** (`winter-mud-566
 **P0 decision:** the project target is now confirmed and schema/data aggregates are evidenced, but P0 remains OPEN. Required next evidence: determine whether the archived `production` branch is the retained production data source or whether another active/previous branch/snapshot was used by the app; resolve the six `memory` IDs from trusted historical auth/brand provenance; obtain an explicit policy or provenance for the 31 global rows; and run the disposable-branch migration/restore/reconciliation rehearsal against a representative source. No row content, emails, names, credentials, or secrets were queried. No write, DDL, DML, migration, branch creation, compute change, deployment, or main merge was performed.
 
 Latest branch CI at this review: [run 51688282063](https://github.com/saifabedin/Ecm-ai/actions/runs/51688282063), exact HEAD `315461f7249516be18daaab08936e688b76d42c8`; build, test, syntax, and lint jobs all passed.
+
+
+### Neon endpoint and snapshot cross-check (2026-12-25)
+
+- Neon lists one compute endpoint on the confirmed production project: `ep-twilight-thunder-a96qm5mw`, attached to `br-rough-lab-a9d5g250`, type `read_write`, state `active`, not disabled. Neon reports last activity at `2026-12-24T23:43:44Z`.
+- This conflicts with the branch API's `current_state=archived` label. The active compute and recent activity mean the branch should not be treated as definitely offline; however, endpoint activity alone does not prove which application/runtime connected.
+- Neon currently lists zero retained snapshots for this project. No restore point was created or changed.
+- Revised interpretation: project identity is owner-confirmed; database endpoint is active and queryable; runtime identity still needs non-secret runtime configuration mapping (project ID, branch ID, database name, and endpoint host) from deployment configuration. The AWS Ubuntu hosts are deleted and no recovery of them is assumed.
