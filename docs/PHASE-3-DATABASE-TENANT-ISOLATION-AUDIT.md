@@ -491,3 +491,20 @@ The connected Neon account was inspected using project/branch metadata, table de
 - Queries were SELECT-only; no DDL, DML, migration, restore, branch creation, or compute change was performed.
 - No emails, names, passwords, API keys, row contents, memory content, or other record-level personal data were retrieved.
 - P0 remains OPEN. This inspection narrows the evidence gap but does not resolve canonical identity, historical runtime mapping, or memory ownership.
+
+
+### Confirmed Neon project and follow-up verification (2026-12-25)
+
+The project owner confirmed that Neon project **Content systm** (`winter-mud-56640157`) is the actual ECM-AI production Neon project. This resolves the project-selection ambiguity, but not the historical runtime-to-branch mapping.
+
+- Organization: Editor's Choice Media. Project permission: ADMIN. PostgreSQL 18, region `azure-gwc`.
+- The only listed/default branch is `production` (`br-rough-lab-a9d5g250`), and Neon reports its state as **archived**. Read-only SQL was nevertheless available through the Neon integration on that branch. Do not treat this archived branch as proof of the currently deployed runtime endpoint.
+- Database inspected: `neondb`. Aggregate SELECT checks reconfirmed 24 `public.users` rows across 24 tenant IDs, 28 `public.tenants` rows, 6 `public.memory` rows with six distinct tenant strings and six distinct brand strings, 31 `public.shared_memory` rows all marked `global`, 2 memory references, 23 conflicts, 0 engine jobs, and 59 agent_runs rows.
+- All 24 `public.users.tenant_id` values reference an existing `public.tenants.id`. Eight tenants have an owner_id linked to a user; 20 have no owner link. The six legacy `memory` tenant strings match none of the integer tenant IDs, and their brand strings match neither `public.brands.brand_id` nor `public.ait_brands.brand_id`.
+- `public.shared_memory` has zero NULL/blank/default IDs, but all 31 values are exactly `global`; none match `public.tenants.id` or `public.auth_tenants.id`. Its records therefore remain unowned for tenant-private purposes.
+- References/conflicts have no dangling endpoints and no stored endpoint-tenant mismatch; because all shared-memory endpoints are global, this does not establish tenant isolation.
+- Migration ledgers contain 143 rows in `public.migrations`, 4 in `public.schema_migrations`, and 1 in `public.schema_versions`. The 143-row ledger includes workflow/credential/execution migrations, reinforcing that this database contains multiple schema families rather than one simple ECM identity schema.
+
+**P0 decision:** the project target is now confirmed and schema/data aggregates are evidenced, but P0 remains OPEN. Required next evidence: determine whether the archived `production` branch is the retained production data source or whether another active/previous branch/snapshot was used by the app; resolve the six `memory` IDs from trusted historical auth/brand provenance; obtain an explicit policy or provenance for the 31 global rows; and run the disposable-branch migration/restore/reconciliation rehearsal against a representative source. No row content, emails, names, credentials, or secrets were queried. No write, DDL, DML, migration, branch creation, compute change, deployment, or main merge was performed.
+
+Latest branch CI at this review: [run 51688282063](https://github.com/saifabedin/Ecm-ai/actions/runs/51688282063), exact HEAD `315461f7249516be18daaab08936e688b76d42c8`; build, test, syntax, and lint jobs all passed.
