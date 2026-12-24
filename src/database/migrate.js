@@ -278,6 +278,24 @@ async function assertCompatibleSchema(client) {
 // ─── Runner ───────────────────────────────────────────────────────────────────
 
 
+async function runMigrationSteps(client, migrationSteps, onStep = () => {}) {
+  await client.query('BEGIN');
+  try {
+    for (const step of migrationSteps) {
+      onStep(step);
+      await client.query(step.sql);
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (rollbackError) {
+      error.rollbackError = rollbackError;
+    }
+    throw error;
+  }
+}
+
 async function migrate() {
   const client = await pool.connect();
   console.log('[migrate] Connected to Neon (direct). Running migrations...\n');
@@ -285,19 +303,12 @@ async function migrate() {
   try {
     // Validate existing identity tables before any DDL.
     await assertCompatibleSchema(client);
-    await client.query('BEGIN');
-
-    for (const step of steps) {
+    await runMigrationSteps(client, steps, (step) => {
       process.stdout.write(`  ⏳  ${step.name} ... `);
-      await client.query(step.sql);
-      process.stdout.write('✓\n');
-    }
-
-    await client.query('COMMIT');
+    });
     console.log(`\n[migrate] ✅  ${steps.length} steps completed successfully.`);
   } catch (err) {
-    await client.query('ROLLBACK');
-    console.error('\n[migrate] ❌  Migration failed — rolled back.');
+    console.error('\n[migrate] ❌  Migration failed — transaction rolled back when begun.');
     console.error(`           Step: ${err.hint || ''}`);
     console.error(`           ${err.message}`);
     process.exit(1);
@@ -309,4 +320,4 @@ async function migrate() {
 
 if (require.main === module) migrate();
 
-module.exports = { migrate, assertCompatibleSchema };
+module.exports = { migrate, assertCompatibleSchema, runMigrationSteps };
