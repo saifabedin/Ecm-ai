@@ -18,6 +18,14 @@ async function closeTestResources() {
       await backendPool.pool.end();
     }
   }
+
+  // BullMQ opens Redis connections lazily; close them after integration tests
+  // so the Node test runner can exit deterministically.
+  const queuePath = require.resolve('../../backend/queues/jobQueue.cjs');
+  if (require.cache[queuePath]) {
+    const queueModule = require(queuePath);
+    if (queueModule.aiJobsQueue) await queueModule.aiJobsQueue.close();
+  }
 }
 
 module.exports = { closeTestResources };
