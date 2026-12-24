@@ -269,8 +269,11 @@ test('Redis worker integration: tenant context is validated before processing an
   skip: process.env.NODE_ENV !== 'test',
 }, async () => {
   const queueName = `tenant-worker-it-${process.pid}-${Date.now()}`;
-  const queue = new Queue(queueName, { connection: createRedisConnection() });
-  const queueEvents = new QueueEvents(queueName, { connection: createRedisConnection() });
+  const queueConnection = createRedisConnection();
+  const eventsConnection = createRedisConnection();
+  const workerConnection = createRedisConnection();
+  const queue = new Queue(queueName, { connection: queueConnection });
+  const queueEvents = new QueueEvents(queueName, { connection: eventsConnection });
   const handlerCalls = [];
   let failureLog;
   const processor = createTenantScopedProcessor(async (job, context) => {
@@ -282,7 +285,7 @@ test('Redis worker integration: tenant context is validated before processing an
     }
     return { tenantId: context.tenantId, processed: true };
   });
-  const worker = new Worker(queueName, processor, { connection: createRedisConnection(), concurrency: 1 });
+  const worker = new Worker(queueName, processor, { connection: workerConnection, concurrency: 1 });
 
   try {
     await Promise.all([queue.waitUntilReady(), queueEvents.waitUntilReady(), worker.waitUntilReady()]);
@@ -308,6 +311,7 @@ test('Redis worker integration: tenant context is validated before processing an
     await queueEvents.close();
     await queue.obliterate({ force: true });
     await queue.close();
+    await Promise.all([queueConnection.quit(), eventsConnection.quit(), workerConnection.quit()]);
   }
 });
 
