@@ -35,14 +35,24 @@ function requireBrandId(req, res, next) {
     });
   }
 
-  // ━━ VERIFY USER OWNS THIS BRAND ━━━━━━━━━━━━━━━━━━━━
-  // JWT should only contain brands the user owns
-  // If JWT has brand_id field, it must match request brand_id
-  if (req.user && req.user.brand_id && req.user.brand_id !== brand_id) {
+  // ━━ VERIFY BRAND OWNERSHIP FROM SIGNED JWT ━━━━━━━━━
+  // A caller-supplied brand UUID is never proof of ownership.
+  // Only a signed JWT claim may authorize this brand context.
+  const verifiedBrandId = req.user?.brand_id;
+  const isSuperAdmin = req.user?.role === 'super_admin';
+  if (!req.user || (!verifiedBrandId && !isSuperAdmin)) {
+    return res.status(403).json({
+      success: false,
+      error_code: 'VERIFIED_BRAND_REQUIRED',
+      message: 'A verified brand identity in the authenticated token is required',
+      timestamp: new Date().toISOString()
+    });
+  }
+  if (!isSuperAdmin && verifiedBrandId !== brand_id) {
     return res.status(403).json({
       success: false,
       error_code: 'FORBIDDEN_BRAND_ACCESS',
-      message: `User does not own brand: ${brand_id}`,
+      message: 'Authenticated user does not own the requested brand',
       timestamp: new Date().toISOString()
     });
   }
