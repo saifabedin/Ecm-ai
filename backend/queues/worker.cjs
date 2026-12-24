@@ -6,7 +6,7 @@ const { logJob } = require('../db/logs.cjs');
 const logger = require('../utils/logger.cjs');
 const { STALLED_INTERVALS, CONCURRENCY, LOCK_DURATIONS, checkMemoryUsage } = require('../config/timeouts.cjs');
 const { validateRequiredEnv } = require('../utils/env-validator.cjs');
-const { requireTenantId } = require('../utils/tenantContext.cjs');
+const { createWorkerJobContext } = require('./worker-job-context.cjs');
 const { isJobCaptured, markJobCaptured } = require('../scripts/knowledge-brain-helper.cjs');
 const { captureJobToVault, captureAgentToVault, captureErrorToVault, captureDecisionToVault, captureAutomationToVault } = require('../scripts/capture-automations.cjs');
 
@@ -41,13 +41,8 @@ const connection = createRedisConnection();
 const worker = new Worker(
   'ai-jobs',
   async (job) => {
-    const { tenant_id, ...dataWithoutTenant } = job.data;
-    // Reject jobs without a verified tenant before any agent, memory, or log work.
-    const verifiedTenantId = requireTenantId(tenant_id);
-    const jobType = job.name;
-    const jobId = job.id;
-    const correlationId = dataWithoutTenant.correlationId || `corr_${jobId}`;
-    const data = { ...dataWithoutTenant, tenant_id: verifiedTenantId, correlationId };
+    // Reject malformed or unowned jobs before any agent, memory, log, or vault work.
+    const { tenantId: verifiedTenantId, jobType, jobId, correlationId, data } = createWorkerJobContext(job);
 
 // ENTER log
   logger.info(`[Worker] ENTER processJob jobId=${jobId} (${jobType})`, {
