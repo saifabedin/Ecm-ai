@@ -6,7 +6,7 @@ const { logJob } = require('../db/logs.cjs');
 const logger = require('../utils/logger.cjs');
 const { STALLED_INTERVALS, CONCURRENCY, LOCK_DURATIONS, checkMemoryUsage } = require('../config/timeouts.cjs');
 const { validateRequiredEnv } = require('../utils/env-validator.cjs');
-const { createWorkerJobContext } = require('./worker-job-context.cjs');
+const { createWorkerJobContext, createWorkerFailureLog } = require('./worker-job-context.cjs');
 const { isJobCaptured, markJobCaptured } = require('../scripts/knowledge-brain-helper.cjs');
 const { captureJobToVault, captureAgentToVault, captureErrorToVault, captureDecisionToVault, captureAutomationToVault } = require('../scripts/capture-automations.cjs');
 
@@ -157,14 +157,10 @@ return result;
       // log the secondary error but ALWAYS re-throw the original job error
       // so BullMQ sees the real failure cause, not the logging side-effect.
       try {
-        await logJob({
-          job_id: jobId,
-          job_type: jobType,
-          tenant_id: verifiedTenantId,
-          status: 'failed',
-          input: data,
-          error: error.message,
-        });
+        await logJob(createWorkerFailureLog(
+          { tenantId: verifiedTenantId, jobId, jobType, data },
+          error
+        ));
       } catch (logErr) {
         logger.error(`[Worker] Failed to log job failure for ${jobId}: ${logErr.message}`, {
           jobId,
