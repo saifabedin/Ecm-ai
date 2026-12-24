@@ -47,4 +47,18 @@ function createWorkerFailureLog(context, error) {
   };
 }
 
-module.exports = { createWorkerJobContext, createWorkerFailureLog };
+function createTenantScopedProcessor(handler) {
+  if (typeof handler !== 'function') {
+    throw new TypeError('A worker job handler is required');
+  }
+  return async function processTenantScopedJob(job) {
+    const context = createWorkerJobContext(job);
+    return handler(job, context);
+  };
+}
+
+module.exports = {
+  createWorkerJobContext,
+  createWorkerFailureLog,
+  createTenantScopedProcessor,
+};
