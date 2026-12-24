@@ -304,12 +304,15 @@ The BrandKit migration now propagates preflight/DDL errors and exits non-zero in
 - This is a preflight safeguard only; it does not choose the canonical production identity system.
 
 
-### P0-A6 — Tenant A-to-B route/data integration proof (REVIEWED; NOT CLOSED)
+### P0-A6 — Tenant A-to-B route/data integration proof (APPLICATION TEST GATE CLOSED; PRODUCTION GATE OPEN)
 
-- Reviewed the legacy agent-memory routes and shared-memory persistence paths. Route handlers take tenant identity from verified `req.user.tenant_id`; shared-memory reads, lists, semantic search, parent checks, references, citations, conflict reads/updates, relevance scoring, and statistics carry tenant predicates.
-- Hardened the shared-memory tenant validator to reject case/whitespace variants of `global` and `default`, with regression coverage.
-- The repository's current test harness does not yet provide an isolated shared-memory schema fixture that can execute paired tenant-A/tenant-B database operations. A static source review and missing-tenant tests are not equivalent to an end-to-end cross-tenant denial test.
-- **Remaining acceptance gate:** add/run an isolated PostgreSQL integration fixture that seeds two tenants and proves A cannot read, search, reference, cite, conflict-read/resolve, update, or enumerate B's records, and vice versa. Until that is verified, P0-A6 remains open.
+- Verified tenant identity comes only from signed JWT context (`req.user.tenant_id`) on legacy tenant APIs. Shared-memory read/list/search, parent ownership, references, citations, conflict list/resolve, relevance, and stats use tenant predicates.
+- Disposable PostgreSQL A/B integration coverage passed for those operations, including cross-tenant read denial, search isolation, reference/citation isolation, parent write rejection, conflict visibility/resolution, and aggregate stats.
+- Disposable Redis/BullMQ integration coverage passed for job ownership/status visibility, payload isolation, and worker tenant-context validation/failure logging.
+- The UUID-brand API engine/command routes require signed JWT authentication, a valid requested brand ID, and exact signed-claim ownership (except super-admin). Legacy routes for unproven Galaxy/collaboration/knowledge-graph tables fail closed with 503; direct DB-module exports for legacy unscoped domains also fail closed. Route inventory tests cover the protected route families and middleware ordering.
+- Exact branch-head CI run `51682224797` passed: 73 tests, 0 failures, 0 skipped; lint, syntax, frontend build, and Docker build all passed.
+- **Closed:** application-level A/B integration test gate for the covered shared-memory, queue, and reviewed route families.
+- **Still open:** exhaustive proof for every production table/entrypoint and production ownership/runtime evidence. The integration suite uses disposable CI services and does not prove historical Neon row ownership.
 
 ## Follow-up P0 queue and filesystem boundary review (2026-12-23)
 
