@@ -418,3 +418,9 @@ Latest CI must pass before closing this code task. Worker/queue source review is
 - Commits: `22ca244` (fix), `46a54b3` (regression test).
 - CI is triggered on the code-fix commit; the test commit landed while that run was queued, so that run does not verify the final branch HEAD. A fresh exact-HEAD CI run is required before accepting this change.
 - No production files, databases, deployments, or `main` branch were changed.
+
+
+### Regression-test correction after CI (2026-12-25)
+- The first CI run containing the new vault traversal test failed only at the test's filename regex: the assertion over-escaped the literal dot in the .md suffix. The production path containment check itself returned a tenant-contained filename.
+- Replaced the brittle regex with direct suffix and path-separator assertions.
+- Fix commit: `fe9541a`. Exact branch-head CI is required before this task is accepted.
