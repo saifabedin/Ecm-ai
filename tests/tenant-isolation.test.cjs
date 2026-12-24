@@ -260,14 +260,34 @@ test('PostgreSQL integration: tenant A cannot read, search, reference, cite, con
     assert.ok(ownSearch.every(row => row.tenant_id === 'tenant-a'));
 
     assert.equal(await sharedMemory.citeMemory(ids.b1, 'tenant-a'), null);
+
+    // A tenant-A write cannot attach a tenant-B parent, even when the caller
+    // knows the other tenant's UUID.
+    await assert.rejects(sharedMemory.writeMemory({
+      agentId: 'agent-a',
+      agentName: 'Agent A',
+      memoryType: 'research',
+      title: 'Must not inherit tenant B parent',
+      content: { body: 'cross-tenant parent attempt' },
+      parentId: ids.b1,
+      tenantId: 'tenant-a',
+    }), /Parent memory does not belong to the authenticated tenant/);
+    const rejectedParentWrite = await dbPool.query(
+      'SELECT COUNT(*)::int AS count FROM shared_memory WHERE title = $1',
+      ['Must not inherit tenant B parent']
+    );
+    assert.equal(rejectedParentWrite.rows[0].count, 0);
+
     const referenceAttempt = await sharedMemory.referenceMemory(ids.a1, ids.b1, 'cites', null, 'tenant-a');
     assert.equal(referenceAttempt, null);
+    const reverseReferenceAttempt = await sharedMemory.referenceMemory(ids.b1, ids.a1, 'cites', null, 'tenant-a');
+    assert.equal(reverseReferenceAttempt, null);
     const crossReferenceCount = await dbPool.query(
-      'SELECT COUNT(*)::int AS count FROM memory_references WHERE source_memory_id = $1 AND referenced_memory_id = $2',
+      'SELECT COUNT(*)::int AS count FROM memory_references WHERE (source_memory_id = $1 AND referenced_memory_id = $2) OR (source_memory_id = $2 AND referenced_memory_id = $1)',
       [ids.a1, ids.b1]
     );
     // The fixture deliberately contains one pre-existing cross-tenant edge;
-    // the rejected API call must not add a second one.
+    // neither direction may be added by the tenant-A API call.
     assert.equal(crossReferenceCount.rows[0].count, 1);
     assert.equal(await sharedMemory.scoreRelevance(ids.b1, 'private query', 'tenant-a'), 0);
     const refs = await sharedMemory.getReferences(ids.a1, 'tenant-a');
