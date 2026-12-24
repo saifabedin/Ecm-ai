@@ -33,4 +33,18 @@ function createWorkerJobContext(job) {
   };
 }
 
-module.exports = { createWorkerJobContext };
+function createWorkerFailureLog(context, error) {
+  if (!context || !context.tenantId) {
+    throw new Error('A verified tenant context is required for failure logging');
+  }
+  return {
+    job_id: context.jobId,
+    job_type: context.jobType,
+    tenant_id: context.tenantId,
+    status: 'failed',
+    input: context.data,
+    error: error instanceof Error ? error.message : String(error),
+  };
+}
+
+module.exports = { createWorkerJobContext, createWorkerFailureLog };
