@@ -365,3 +365,18 @@ Commits:
 
 Combined with `f8051bd`, both command API stacks now enforce brand ownership before actions. The logs writer validation change (`03f22aa`) also uses the shared tenant validator. Latest branch-head CI remains the acceptance check; all changes remain branch-only.
 
+## Queue and vault tenant validation hardening (2026-12-24)
+
+Worker/queue review confirmed that job processing rejects missing tenant IDs before agent execution, producers require tenant IDs before enqueueing, job status checks hide jobs not owned by the requesting tenant, and the Engine 9 delayed producer carries the validated tenant ID in its queue envelope. Two defensive gaps were closed:
+- Knowledge-vault capture now imports the canonical shared `requireTenantId` helper instead of maintaining a weaker local copy.
+- `isJobOwnedByTenant` validates and normalizes both the requesting tenant and the stored job tenant; invalid, blank, global, and default values never establish ownership.
+
+Regression tests cover normalized tenant matching, sentinel rejection, and tenant-specific vault path construction.
+
+Commits:
+- `f741f66` — canonical tenant validator in vault capture
+- `6c9c283` — canonical tenant validation in queue ownership checks
+- `67c036c` — regression coverage
+
+Latest CI must pass before closing this code task. Worker/queue source review is not a substitute for live Redis/PostgreSQL tenant A/B integration tests or production ownership evidence. No production service or data was accessed.
+
