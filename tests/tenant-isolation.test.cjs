@@ -31,6 +31,7 @@ const legacyMemory = require('../backend/db/memory.cjs');
 process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://test:test@127.0.0.1:5432/ecm_test';
 const { assertCompatibleSchema } = require('../src/database/migrate.js');
 const { requireTenantId } = require('../backend/utils/tenantContext.cjs');
+const { verifyBrandOwnership } = require('../src/middleware/brandId.js');
 const dbMigrationRouter = require('../src/routes/engines/db-migration');
 const { attachBrandContext } = require('../backend/middleware/brandContext.cjs');
 const { runOrchestrator } = require('../backend/controllers/orchestrator.cjs');
@@ -51,6 +52,20 @@ function runAuth(token) {
   verifyToken(req, res, () => { nextCalled = true; });
   return { req, res, nextCalled };
 }
+
+
+test('brand ownership middleware blocks cross-brand command access', () => {
+  const invoke = (user, brandId) => {
+    const req = { user, brand_id: brandId };
+    let nextError;
+    verifyBrandOwnership(req, {}, (error) => { nextError = error; });
+    return nextError;
+  };
+  assert.equal(invoke({ user_id: 'user-a', brand_id: 'brand-a' }, 'brand-a'), undefined);
+  assert.equal(invoke({ user_id: 'user-a', brand_id: 'brand-a' }, 'brand-b').statusCode, 403);
+  assert.equal(invoke({ user_id: 'admin', role: 'super_admin' }, 'brand-b'), undefined);
+  assert.equal(invoke(undefined, 'brand-a').statusCode, 401);
+});
 
 test('legacy middleware rejects UUID-brand JWTs without tenant_id', () => {
   const token = jwt.sign({ user_id: 'user-uuid', brand_id: 'brand-uuid', role: 'admin' }, process.env.JWT_SECRET);
