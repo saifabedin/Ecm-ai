@@ -342,3 +342,16 @@ Commits:
 
 These changes are on `repair/phase-3-db-isolation` only. Await branch-head CI before treating them as verified. Production DB, production deployment, and `main` remain untouched.
 
+## Command API cross-brand authorization fix (2026-12-24)
+
+Route inventory found that `src/routes/command.js` required a valid JWT and a UUID brand ID but did not invoke `verifyBrandOwnership`. This allowed an authenticated non-super-admin to submit another brand's UUID to command actions, including workflows and brand-scoped status/log queries. The route now runs `authenticateJWT -> requireBrandId -> verifyBrandOwnership` before any command handler. Regression tests cover matching brand, cross-brand rejection, unauthenticated rejection, and super-admin access.
+
+Commits:
+- `f8051bd` — enforce ownership middleware on command route
+- `56d257b` — add brand-ownership regression coverage
+- `f351178` — assert structured error status values
+
+The separate legacy logs writer now uses the shared tenant validator before inserting rows, rejecting whitespace-wrapped sentinel and malformed tenant values; it persists only the normalized verified identifier (`03f22aa`).
+
+CI for the combined branch head is pending. Do not call this route-audit item verified until CI passes. The remaining API surface and background integrations still require review. No production database, deployment, or `main` changes.
+
