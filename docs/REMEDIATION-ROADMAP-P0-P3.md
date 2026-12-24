@@ -30,11 +30,11 @@ A green CI run is necessary but not sufficient for a phase involving production 
 - Latest branch-head CI after the audit evidence commit succeeded (run 50787943468).
 
 ### Remaining audit tasks
-1. Map every deployed/runtime entrypoint and worker to its DB pool, environment-variable *name*, Neon project/branch/database, schema/search_path, and migration registry. VPS has been deleted; recover this mapping from repository config, deployment manifests, DNS/configuration records, and user-held non-secret metadata. Do not request secret values.
+1. Inventory the repository's current API/worker entrypoints, DB pools, environment-variable *names*, schema/search_path assumptions, and migration registries. The deleted AWS Ubuntu host is explicitly retired and will not be recovered. Do not request its secrets or claim its historical runtime mapping is known. A future clean deployment must use a documented, explicit runtime contract.
 2. Inspect exact columns, keys, and relationships for identity tables and the six `public.memory` tenant/brand pairs. Use aggregate or redacted outputs; do not expose personal content.
 3. Determine provenance and intended semantics of the 31 global shared-memory rows. Choose only among evidence-backed outcomes: proven platform-global records with explicit global policy, trusted owner mapping, or quarantine/archive. Never guess a tenant.
 4. Build a complete inventory of tenant-sensitive routes and data modules; confirm all unsafe paths fail closed.
-5. Reconcile active UUID-brand API schema, integer-tenant legacy schema, and other production schemas. Select a canonical identity only after runtime and data evidence.
+5. Keep active UUID-brand API schema and integer-tenant legacy schema as mutually incompatible migration families. For a future clean deployment, select one canonical identity contract in P1; do not infer ownership from inaccessible historical production records. Treat unverified legacy rows as quarantined and keep dependent features disabled.
 
 ### Implementation tasks (after audit decisions)
 1. Preserve fail-closed guards for legacy paths; add regression tests for every route family and data access function.
@@ -146,3 +146,12 @@ A green CI run is necessary but not sufficient for a phase involving production 
 - Re-enabling Galaxy/collaboration/knowledge-graph endpoints before isolation proof.
 - Merging any repair branch into `main`.
 - Provisioning a new VPS, changing DNS, or deploying.
+
+## Updated execution decision (2026-12-25)
+
+- AWS Ubuntu server recovery is out of scope by user direction; no server, disk, AMI, or secret recovery will be attempted.
+- The ordered, evidence-based gate plan is maintained in [P0-COMPLETION-EXECUTION-PLAN.md](P0-COMPLETION-EXECUTION-PLAN.md).
+- PostgreSQL and Redis tenant-isolation tests are exercised against disposable CI services. The first Redis test assertion passed, but the run failed because the BullMQ queue connection kept the test process alive; teardown was fixed in commit `bf9f0ae`, with CI rerun pending.
+- P0 remains OPEN until the latest exact branch-head CI passes and the remaining route/worker/filesystem/schema gates are evidenced. Production data ownership is not guessed; unverified legacy rows default to quarantine and dependent features remain disabled.
+- PostgreSQL RLS is a future defense-in-depth control, not a shortcut around verified application identity. Review owner/BYPASSRLS behavior and both `USING` and `WITH CHECK` policies before adopting it.
+
