@@ -380,3 +380,30 @@ Commits:
 
 Latest CI must pass before closing this code task. Worker/queue source review is not a substitute for live Redis/PostgreSQL tenant A/B integration tests or production ownership evidence. No production service or data was accessed.
 
+
+
+## P0 route authorization and disposable migration rehearsal verification (2026-12-25)
+
+### Legacy API route inventory
+- Added a route-inventory regression test covering agent-memory, agents, orchestrator, knowledge-graph, onboarding, billing, admin, Galaxy, and password-change route families.
+- Admin router must apply verified JWT authentication and the super-admin guard.
+- Billing subscription/status endpoints must be registered after verified JWT middleware; public plan listing and signature-verified payment webhook remain intentionally public.
+- Route test reflects Express router-level middleware ordering rather than incorrectly requiring the middleware to be duplicated on each route.
+- Razorpay client initialization is lazy and occurs only when a subscription is requested; importing the billing router does not require payment credentials.
+
+### Transaction and disposable PostgreSQL rehearsal
+- Extracted `runMigrationSteps` from the active UUID-brand migration runner. It begins one transaction, commits only after every step succeeds, and attempts rollback on any DDL error while preserving the original failure if rollback also errors.
+- Added a disposable CI PostgreSQL rehearsal that creates an isolated schema, verifies committed schema columns, deliberately fails a later DDL step, and confirms the earlier DDL object is absent after rollback.
+- The CI workflow also runs the active migration twice against the disposable `ecm_test` database to exercise idempotency.
+- The rehearsal does not run against Neon or production and does not prove historical production schema compatibility or forward recovery on a production clone.
+
+### Exact branch-head verification
+- Commit: `bb8042fbc11817d77e98da8d1bb49c0e951effb7`
+- CI run: [51672129277](https://github.com/saifabedin/Ecm-ai/actions/runs/51672129277)
+- Results: lint PASS; syntax PASS; tests PASS (72 passed, 0 failed, 0 skipped); frontend/Docker build PASS.
+- Branch HEAD matched the verified CI SHA at the time of check.
+
+### Remaining P0 boundary
+- The CI rehearsal proves transactional commit/rollback behavior on disposable PostgreSQL only. It is not a backup/restore drill, production-like full schema upgrade, forward-recovery validation, or row-count reconciliation against a trusted clone.
+- Production canonical identity/runtime DB mapping and the ownership/provenance disposition for the six `public.memory` rows and 31 `public.shared_memory` global rows remain unresolved. The deleted AWS host will not be recovered, and no ownership is inferred from unavailable runtime state.
+- P0 remains OPEN. No production DDL, data mutation, deployment, or merge to `main` was performed.
