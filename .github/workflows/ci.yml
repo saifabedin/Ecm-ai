@@ -66,6 +66,8 @@ jobs:
           cache: "npm"
       - run: npm ci
       - run: npm run migrate
+      # Re-run against the same disposable PostgreSQL database to verify idempotency.
+      - run: npm run migrate
       - run: node --test --test-timeout=30000 'tests/**/*.test.cjs' 'src/**/*.test.js'
 
   build:
