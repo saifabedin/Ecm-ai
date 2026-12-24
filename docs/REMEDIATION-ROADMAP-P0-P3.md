@@ -155,3 +155,12 @@ A green CI run is necessary but not sufficient for a phase involving production 
 - P0 remains OPEN until the latest exact branch-head CI passes and the remaining route/worker/filesystem/schema gates are evidenced. Production data ownership is not guessed; unverified legacy rows default to quarantine and dependent features remain disabled.
 - PostgreSQL RLS is a future defense-in-depth control, not a shortcut around verified application identity. Review owner/BYPASSRLS behavior and both `USING` and `WITH CHECK` policies before adopting it.
 
+
+
+## Latest verification update (2026-12-25)
+
+- Exact branch HEAD `6c097bd90ace2b8fc6768dd9cc1406dd62e8894d` passed CI run [51682224797](https://github.com/saifabedin/Ecm-ai/actions/runs/51682224797): lint, syntax, all 73 tests (0 failed/0 skipped), frontend build, and Docker build.
+- PostgreSQL tenant A/B isolation and Redis/BullMQ tenant ownership integration tests passed against disposable CI services. P0-A6 application-level test gap is closed for the enumerated shared-memory and queue flows.
+- Tenant-vault filename path traversal is fixed and regression-tested.
+- Continue P0 route/module inventory and evidence review. Production canonical identity/runtime mapping, provenance for six `public.memory` rows and 31 global `shared_memory` rows, and a trusted production-like migration/restore rehearsal remain outstanding. P0 is not accepted; P1 implementation must not start.
+- No production DB changes, deployments, or `main` merge.
