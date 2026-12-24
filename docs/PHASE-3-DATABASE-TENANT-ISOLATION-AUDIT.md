@@ -407,3 +407,14 @@ Latest CI must pass before closing this code task. Worker/queue source review is
 - The CI rehearsal proves transactional commit/rollback behavior on disposable PostgreSQL only. It is not a backup/restore drill, production-like full schema upgrade, forward-recovery validation, or row-count reconciliation against a trusted clone.
 - Production canonical identity/runtime DB mapping and the ownership/provenance disposition for the six `public.memory` rows and 31 `public.shared_memory` global rows remain unresolved. The deleted AWS host will not be recovered, and no ownership is inferred from unavailable runtime state.
 - P0 remains OPEN. No production DDL, data mutation, deployment, or merge to `main` was performed.
+
+
+## Tenant vault filename path traversal review (2026-12-25)
+
+- Reviewed worker job context normalization, worker success/failure logging, per-tenant capture-state directories, and tenant-scoped vault capture.
+- Found one additional path boundary gap: `getVaultPath(tenantId, type, subfolder, recordId)` sanitized subfolder and record ID but interpolated `type` directly into the filename. The directory was tenant-scoped, but a traversal sequence in this filename segment could create nested path components.
+- Fixed by sanitizing the type segment, resolving the final target against the authenticated tenant root, and enforcing containment before returning the path.
+- Added a regression test with traversal strings in type, subfolder, and record ID.
+- Commits: `22ca244` (fix), `46a54b3` (regression test).
+- CI is triggered on the code-fix commit; the test commit landed while that run was queued, so that run does not verify the final branch HEAD. A fresh exact-HEAD CI run is required before accepting this change.
+- No production files, databases, deployments, or `main` branch were changed.
