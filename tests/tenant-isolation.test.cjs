@@ -131,10 +131,13 @@ test('legacy route inventory: every tenant-data route is authenticated and admin
   assert.ok(passwordRoute);
   assert.equal(passwordRoute.route.stack[0].handle, legacyVerifyToken);
 
+  const billingAuthIndex = billingRouter.stack.findIndex(layer =>
+    !layer.route && layer.handle === legacyVerifyToken);
+  assert.ok(billingAuthIndex >= 0, 'billing router must register verified auth middleware');
   for (const routePath of ['/subscribe', '/status']) {
-    const route = billingRouter.stack.find(layer => layer.route?.path === routePath);
-    assert.ok(route);
-    assert.equal(route.route.stack[0].handle, legacyVerifyToken);
+    const routeIndex = billingRouter.stack.findIndex(layer => layer.route?.path === routePath);
+    assert.ok(routeIndex > billingAuthIndex,
+      routePath + ' must be registered after verified auth middleware');
   }
   // Public billing plans and signature-verified payment webhooks are intentional.
   assert.ok(billingRouter.stack.some(layer => layer.route?.path === '/plans'));
