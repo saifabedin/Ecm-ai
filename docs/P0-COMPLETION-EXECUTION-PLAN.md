@@ -81,3 +81,16 @@ P1 may begin only after the branch has green CI and all code-level P0 gates pass
 | 6 — Evidence and sign-off | OPEN | Code-level evidence is documented. External production schema/runtime/provenance evidence and sign-off remain outstanding. |
 
 P0 is **not complete**. Do not begin P1 implementation until the blocked production evidence and recovery/disposition gates are resolved. No production DB access or writes, deployment, or merge to `main` occurred during this update.
+
+
+## Neon-confirmed evidence update (2026-12-25)
+
+Owner confirmed `winter-mud-56640157` is the actual ECM-AI Neon production project. Read-only inspection is complete for the available `neondb` branch. CI run [51688664982](https://github.com/saifabedin/Ecm-ai/actions/runs/51688664982) passed all four jobs (test, build incl. Docker, syntax, lint) on exact HEAD `6ab085885526e995db48bf0fca6400e1898d0fd8`.
+
+- Runtime target: Neon reports one active read-write compute on the `production` branch, despite the branch record's archived state. No snapshots are retained. This is not sufficient to identify which retired AWS runtime used the endpoint. AWS host recovery remains out of scope; surviving deployment config/operator records are the only acceptable runtime mapping evidence.
+- `public.memory`: all six tenant/brand pairs fail exact or normalized matching against all inspected identity candidates, including legacy and auth tenant/user tables, AIT identities, UUID brands, brand profiles, logs/jobs, video performance, and agent-run JSON tenant values. Preserve as unassigned/quarantined; no tenant assignment is justified.
+- `public.shared_memory`: all 31 rows are global. Their agent/type/date metadata suggests a shared knowledge corpus but is not an explicit global-sharing policy. Keep them out of tenant-private reads and do not expose cross-tenant retrieval until content/policy review.
+- `public.agent_runs`: 38 inputs and 33 outputs carry JSON tenant_id; seven distinct values appear. Four distinct values match legacy integer tenants and one matches the UUID auth tenant table. None match the six `public.memory` tenant values. These payload values are corroborating historical clues only; they are not an authoritative ownership ledger, and `agent_runs` has no relational tenant column.
+- P0 gate 3 remains PARTIAL/BLOCKED on runtime-to-branch mapping and canonical identity contract. Gate 4 remains BLOCKED on historical memory/global knowledge disposition. Gate 5 remains PARTIAL: disposable CI migration/rollback tests pass, but no retained snapshot or production-like clone exists for data reconciliation. Gate 6 remains OPEN.
+
+The read-only SQL evidence pack now includes aggregate historical agent-run and memory candidate matching checks. No raw row content, personal identifiers, credentials, or secrets were queried. No production writes, migrations, snapshots, branch operations, deployment, or main merge were performed.
