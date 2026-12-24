@@ -176,8 +176,12 @@ async function getLessonsStats() {
   };
 }
 
-module.exports = {
-  extractLesson, storeLesson, linkLessonToGraph, scoreLesson,
-  detectPatterns, generateRecommendations, listLessons,
-  runLessonAgent, getLessonsStats,
-};
+const legacyUnscopedApi = { extractLesson, storeLesson, linkLessonToGraph, scoreLesson, detectPatterns, generateRecommendations, listLessons, runLessonAgent, getLessonsStats };
+// The legacy lessons tables do not have verified tenant ownership/composite keys.
+// Keep direct module entry points disabled until a tenant-owned schema is proven.
+module.exports = Object.fromEntries(Object.keys(legacyUnscopedApi).map((name) => [
+  name,
+  async () => {
+    throw new Error('Tenant isolation pending: legacy lessons data is disabled until tenant ownership is proven');
+  },
+]));
