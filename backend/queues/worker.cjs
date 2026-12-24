@@ -6,7 +6,7 @@ const { logJob } = require('../db/logs.cjs');
 const logger = require('../utils/logger.cjs');
 const { STALLED_INTERVALS, CONCURRENCY, LOCK_DURATIONS, checkMemoryUsage } = require('../config/timeouts.cjs');
 const { validateRequiredEnv } = require('../utils/env-validator.cjs');
-const { createWorkerJobContext, createWorkerFailureLog } = require('./worker-job-context.cjs');
+const { createWorkerFailureLog, createTenantScopedProcessor } = require('./worker-job-context.cjs');
 const { isJobCaptured, markJobCaptured } = require('../scripts/knowledge-brain-helper.cjs');
 const { captureJobToVault, captureAgentToVault, captureErrorToVault, captureDecisionToVault, captureAutomationToVault } = require('../scripts/capture-automations.cjs');
 
@@ -40,9 +40,9 @@ const connection = createRedisConnection();
 
 const worker = new Worker(
   'ai-jobs',
-  async (job) => {
+  createTenantScopedProcessor(async (job, context) => {
     // Reject malformed or unowned jobs before any agent, memory, log, or vault work.
-    const { tenantId: verifiedTenantId, jobType, jobId, correlationId, data } = createWorkerJobContext(job);
+    const { tenantId: verifiedTenantId, jobType, jobId, correlationId, data } = context;
 
 // ENTER log
   logger.info(`[Worker] ENTER processJob jobId=${jobId} (${jobType})`, {
@@ -172,7 +172,7 @@ return result;
 
       throw error;
     }
-  },
+  }),
   {
     connection,
     concurrency: CONCURRENCY.DEFAULT,
