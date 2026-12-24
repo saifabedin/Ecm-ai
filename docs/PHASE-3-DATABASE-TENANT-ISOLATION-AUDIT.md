@@ -452,3 +452,42 @@ Latest CI must pass before closing this code task. Worker/queue source review is
 - Exact branch HEAD `4b68f75785ea377c107c7bf38e4d9dcab2f24d38` passed CI run [51683536924](https://github.com/saifabedin/Ecm-ai/actions/runs/51683536924): lint PASS, syntax PASS, tests PASS, frontend build PASS, Docker build PASS. Test job: 73 passed, 0 failed, 0 skipped.
 - This is an evidence-collection aid only. It has not been executed against production; no Neon access or production mutation occurred.
 - P0 remains OPEN pending trusted production runtime/schema mapping, ownership/provenance disposition, and a production-like clone/recovery/row-count rehearsal. P1 remains gated.
+
+
+## Direct Neon read-only ownership inspection (2026-12-25)
+
+The connected Neon account was inspected using project/branch metadata, table definitions, and read-only aggregate SQL only.
+
+### Target identity and limitations
+- The connected account exposes one project: `Content systm` (`winter-mud-56640157`), organization `Editor's Choice Media`.
+- Its only/default branch is named `production` (`br-rough-lab-a9d5g250`) and Neon reports its state as **archived**. Database: `neondb`.
+- The schema inventory strongly resembles ECM: `public.brands`, `public.users`, `public.tenants`, `public.memory`, `public.shared_memory`, agent tables, and related reference/conflict tables are present.
+- However, the project name is not `Ecm-ai`, the branch is archived, and the deleted VPS runtime cannot be queried. This is evidence about the connected Neon project, **not proof** that it is the exact database/branch used by every historical or current runtime. No runtime mapping is inferred.
+
+### Read-only schema findings
+- `public.users.id` and `public.users.tenant_id` are `integer/int4`; `public.tenants.id` is `integer/int4`.
+- `public.brands.brand_id` is `uuid`.
+- `public.memory.id` is `integer/int4`, `brand_id` is `varchar`, and `tenant_id` is `text`.
+- `public.shared_memory.id` is `uuid`; `tenant_id` is `text`, defaulting to `global`.
+- Separate `ecm.users/tenants` use UUID IDs but both tables are empty. `public.auth_users` and `public.auth_tenants` each contain one row; `public.auth_identity` is empty.
+- This confirms a mixed-generation schema. The UUID-brand active API contract, integer legacy tenant contract, and separate auth/ECM schemas coexist; they cannot be assumed interchangeable.
+
+### Aggregate ownership evidence (no row bodies or personal identifiers selected)
+- `public.users`: 24 rows; all 24 reference an existing integer `public.tenants.id`; 24 distinct tenant IDs.
+- `public.tenants`: 28 rows. Eight tenants have an `owner_id` that matches a `public.users.id`; 20 have no owner user linked by that column. All eight non-null owner IDs matched a user (zero dangling owner IDs).
+- `public.shared_memory`: 31 rows; 31 `global`; zero NULL/blank/default tenant IDs; zero rows with a concrete tenant ID.
+- `public.memory`: 6 rows; all have non-NULL tenant and brand identifiers, with six distinct values for each. None of the six text tenant IDs matches `public.tenants.id::text`; none of the six varchar brand IDs matches `public.brands.brand_id::text`. This does not prove the values are invalid: they may refer to another historical identity domain, but no trusted mapping was found in the inspected canonical tables.
+- `public.memory_references`: 2 rows; both endpoints exist; zero endpoint pairs have differing stored `shared_memory.tenant_id` values.
+- `public.memory_conflicts`: 23 rows; both endpoints exist; zero endpoint pairs have differing stored `shared_memory.tenant_id` values. Since all 31 shared-memory rows are `global`, these results do not prove tenant isolation.
+- `public.engine_jobs`: 0 rows. `public.agent_runs`: 59 rows and no tenant ownership column in the inspected schema.
+
+### Ownership decision
+- The eight user-to-tenant owner links are database relationships, but they do not establish which identity family the deployed ECM runtime used, nor do they map the six `public.memory` tenant/brand values.
+- The 31 global shared-memory rows remain unowned for tenant-private purposes. Do not assign them to any of the 28 tenants. They require a separately approved platform-global policy, trusted provenance mapping, or quarantine/archive decision.
+- Twenty tenants without a matching `owner_id` user link need independent identity provenance before being treated as fully owner-mapped.
+- The archived state prevents treating this branch as a confirmed live runtime endpoint. Confirm hosting/runtime target by non-secret environment-variable names and project/branch/database mapping before production conclusions.
+
+### Safety
+- Queries were SELECT-only; no DDL, DML, migration, restore, branch creation, or compute change was performed.
+- No emails, names, passwords, API keys, row contents, memory content, or other record-level personal data were retrieved.
+- P0 remains OPEN. This inspection narrows the evidence gap but does not resolve canonical identity, historical runtime mapping, or memory ownership.
