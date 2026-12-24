@@ -31,6 +31,8 @@ const legacyMemory = require('../backend/db/memory.cjs');
 process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://test:test@127.0.0.1:5432/ecm_test';
 const { assertCompatibleSchema } = require('../src/database/migrate.js');
 const { requireTenantId } = require('../backend/utils/tenantContext.cjs');
+const { isJobOwnedByTenant } = require('../backend/queues/jobQueue.cjs');
+const { getVaultPath } = require('../backend/scripts/capture-automations.cjs');
 const { verifyBrandOwnership } = require('../src/middleware/brandId.js');
 const { requireBrandId: requireLegacyBrandId } = require('../backend/middleware/requireBrandId.cjs');
 const dbMigrationRouter = require('../src/routes/engines/db-migration');
@@ -268,6 +270,23 @@ test('shared-memory never treats the global sentinel as a tenant', async () => {
   await assert.rejects(sharedMemory.getStats('default'), /tenant context/i);
   await assert.rejects(sharedMemory.getStats(' GLOBAL '), /tenant context/i);
   await assert.rejects(sharedMemory.getStats(' Default '), /tenant context/i);
+});
+
+
+test('queue ownership checks use canonical tenant validation', () => {
+  const job = { data: { tenant_id: 'tenant-a' } };
+  assert.equal(isJobOwnedByTenant(job, 'tenant-a'), true);
+  assert.equal(isJobOwnedByTenant(job, ' tenant-a '), true);
+  assert.equal(isJobOwnedByTenant({ data: { tenant_id: ' global ' } }, 'global'), false);
+  assert.equal(isJobOwnedByTenant(job, ' default '), false);
+  assert.equal(isJobOwnedByTenant(job, undefined), false);
+});
+
+test('knowledge vault path helper rejects sentinel tenant IDs after normalization', () => {
+  for (const tenantId of [' global ', ' GLOBAL ', ' default ', '\tdefault\n']) {
+    assert.throws(() => getVaultPath(tenantId, 'job', 'test', 'job-1'), /verified tenant/i);
+  }
+  assert.match(getVaultPath(' tenant-a ', 'job', 'test', 'job-1'), /tenants[\\/]tenant-a[\\/]/);
 });
 
 test('legacy unscoped data modules reject direct calls until tenant ownership is proven', async () => {
