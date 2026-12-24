@@ -13,6 +13,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || 'tenant-isolation-test-secret
 // network calls are made by these fail-closed tests.
 process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || 'ci-placeholder-not-used';
 const { verifyToken } = require('../backend/middleware/auth.cjs');
+const aiTeamProxyRouter = require('../backend/routes/ai-team-proxy.cjs');
 const { checkUserPlan } = require('../backend/middleware/multiTenant.cjs');
 // Force semantic embedding to fail deterministically so the real PostgreSQL
 // keyword-search fallback is exercised without external API/network access.
@@ -57,6 +58,12 @@ function runAuth(token) {
 }
 
 
+
+test('AI team proxy requires verified tenant authentication before forwarding', () => {
+  const proxyRoute = aiTeamProxyRouter.stack.find(layer => layer.route && layer.route.path === '/*');
+  assert.ok(proxyRoute, 'proxy route must be registered');
+  assert.equal(proxyRoute.route.stack[0].handle, verifyToken);
+});
 
 test('legacy API brand middleware requires matching signed JWT brand ownership', () => {
   const brandA = '11111111-1111-4111-8111-111111111111';
