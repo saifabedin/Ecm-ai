@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
+const { requireTenantId } = require('../utils/tenantContext.cjs');
 
 const VAULT_ROOT = path.resolve(__dirname, '../../vault/ECM-Knowledge-Brain');
 
@@ -24,15 +25,6 @@ const FOLDER_MAP = {
   default: '12-Memory',
 };
 
-function requireTenantId(tenantId) {
-  if (tenantId === undefined || tenantId === null || tenantId === '' ||
-      ['global', 'default'].includes(String(tenantId).toLowerCase())) {
-    throw new Error('A verified tenant identifier is required for knowledge capture');
-  }
-  const value = String(tenantId);
-  if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error('Invalid tenant identifier for knowledge capture');
-  return value;
-}
 
 function getVaultPath(tenantId, type, subfolder, recordId) {
   const safeTenantId = requireTenantId(tenantId);
