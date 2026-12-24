@@ -424,3 +424,20 @@ Latest CI must pass before closing this code task. Worker/queue source review is
 - The first CI run containing the new vault traversal test failed only at the test's filename regex: the assertion over-escaped the literal dot in the .md suffix. The production path containment check itself returned a tenant-contained filename.
 - Replaced the brittle regex with direct suffix and path-separator assertions.
 - Fix commit: `fe9541a`. Exact branch-head CI is required before this task is accepted.
+
+
+## Exact branch-head CI and PostgreSQL/Redis isolation evidence (2026-12-25)
+
+- Branch HEAD: `6c097bd90ace2b8fc6768dd9cc1406dd62e8894d`.
+- CI run: [51682224797](https://github.com/saifabedin/Ecm-ai/actions/runs/51682224797) — lint PASS, syntax PASS, tests PASS (73 passed, 0 failed, 0 skipped), frontend/Docker build PASS.
+- The disposable PostgreSQL integration test passed for tenant-A isolation from tenant-B across point reads, list/count, semantic/keyword search, parent ownership on writes, reference creation and enumeration, citations, conflict listing and resolution, relevance, and aggregate stats.
+- Disposable Redis/BullMQ integration passed for tenant-owned job status/payload visibility and worker tenant-context validation, including failure logging. The test run completed without skipped tests.
+- Tenant vault filename traversal fix and its regression test are included in this exact verified HEAD. The first test assertion attempt failed due to over-escaping the `.md` suffix; that assertion was corrected and the exact HEAD now passes.
+- P0-A6 application-level shared-memory and queue isolation test gap is closed for the covered modules and flows. This does not prove every future route or table; continue fail-closed route/module inventory.
+- The earlier route inventory continues to show legacy Galaxy/collaboration/knowledge-graph routes fail closed pending tenant-owned schema. The separate shared-memory APIs remain tenant-scoped and tested.
+- No production DB was contacted or modified; no deployment or merge to `main` occurred.
+
+### P0 still open — external production evidence
+- Canonical identity model and runtime-to-Neon target/schema mapping remain unresolved.
+- Six `public.memory` rows and 31 `public.shared_memory` rows with `global` ownership still require trusted provenance-based disposition or quarantine.
+- The CI PostgreSQL rehearsal is disposable and does not replace a production-like clone rehearsal, forward recovery, backup/restore, or trusted row-count reconciliation.
