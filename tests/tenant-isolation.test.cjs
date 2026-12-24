@@ -62,9 +62,9 @@ test('brand ownership middleware blocks cross-brand command access', () => {
     return nextError;
   };
   assert.equal(invoke({ user_id: 'user-a', brand_id: 'brand-a' }, 'brand-a'), undefined);
-  assert.equal(invoke({ user_id: 'user-a', brand_id: 'brand-a' }, 'brand-b').statusCode, 403);
+  assert.equal(invoke({ user_id: 'user-a', brand_id: 'brand-a' }, 'brand-b').status, 403);
   assert.equal(invoke({ user_id: 'admin', role: 'super_admin' }, 'brand-b'), undefined);
-  assert.equal(invoke(undefined, 'brand-a').statusCode, 401);
+  assert.equal(invoke(undefined, 'brand-a').status, 401);
 });
 
 test('legacy middleware rejects UUID-brand JWTs without tenant_id', () => {
