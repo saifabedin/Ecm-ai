@@ -158,4 +158,68 @@ SELECT
 FROM pg_roles
 WHERE rolname = current_user;
 
+
+-- 10) Historical agent-run tenant metadata: counts only, no JSON payloads.
+-- Treat this as corroborating evidence only; it is not a trusted ownership source.
+SELECT
+  COUNT(*)::bigint AS total_agent_runs,
+  COUNT(*) FILTER (WHERE input ? 'tenant_id')::bigint AS input_with_tenant_id,
+  COUNT(*) FILTER (WHERE output ? 'tenant_id')::bigint AS output_with_tenant_id,
+  COUNT(DISTINCT input->>'tenant_id')::bigint AS distinct_input_tenant_values,
+  COUNT(DISTINCT output->>'tenant_id')::bigint AS distinct_output_tenant_values,
+  COUNT(*) FILTER (
+    WHERE input->>'tenant_id' IS NOT NULL
+      AND EXISTS (SELECT 1 FROM public.tenants t WHERE t.id::text = input->>'tenant_id')
+  )::bigint AS input_rows_matching_legacy_tenants,
+  COUNT(*) FILTER (
+    WHERE output->>'tenant_id' IS NOT NULL
+      AND EXISTS (SELECT 1 FROM public.tenants t WHERE t.id::text = output->>'tenant_id')
+  )::bigint AS output_rows_matching_legacy_tenants
+FROM public.agent_runs;
+
+-- 11) Test whether legacy memory tenant/brand identifiers have a match in
+-- the currently inspected identity candidates. Return counts only.
+SELECT
+  COUNT(*)::bigint AS memory_rows,
+  COUNT(*) FILTER (WHERE EXISTS (
+    SELECT 1 FROM public.tenants t
+    WHERE t.id::text = m.tenant_id
+       OR LOWER(t.name) = LOWER(m.tenant_id)
+       OR LOWER(COALESCE(t.business_name, '')) = LOWER(m.tenant_id)
+  ))::bigint AS tenant_matches_legacy_tenants,
+  COUNT(*) FILTER (WHERE EXISTS (
+    SELECT 1 FROM public.auth_users u
+    WHERE u.id::text = m.tenant_id OR u.tenant_id::text = m.tenant_id
+  ))::bigint AS tenant_matches_auth_users,
+  COUNT(*) FILTER (WHERE EXISTS (
+    SELECT 1 FROM public.auth_tenants t WHERE t.id::text = m.tenant_id
+  ))::bigint AS tenant_matches_auth_tenants,
+  COUNT(*) FILTER (WHERE EXISTS (
+    SELECT 1 FROM public.ait_brands b
+    WHERE b.brand_id = m.brand_id OR LOWER(b.name) = LOWER(m.brand_id)
+  ))::bigint AS brand_matches_ait_brands,
+  COUNT(*) FILTER (WHERE EXISTS (
+    SELECT 1 FROM public.brands b
+    WHERE b.brand_id::text = m.brand_id OR LOWER(b.name) = LOWER(m.brand_id)
+       OR LOWER(COALESCE(b.domain, '')) = LOWER(m.brand_id)
+  ))::bigint AS brand_matches_uuid_brands
+FROM public.memory m;
+
+-- 12) Shared-memory provenance shape only. No title/content/tags are returned.
+SELECT
+  agent_name,
+  memory_type,
+  COUNT(*)::bigint AS row_count,
+  COUNT(*) FILTER (
+    WHERE related_graph_nodes IS NOT NULL AND cardinality(related_graph_nodes) > 0
+  )::bigint AS rows_with_graph_references,
+  COUNT(*) FILTER (
+    WHERE tags IS NOT NULL AND cardinality(tags) > 0
+  )::bigint AS rows_with_tags,
+  MIN(created_at) AS first_created_at,
+  MAX(created_at) AS last_created_at
+FROM public.shared_memory
+GROUP BY agent_name, memory_type
+ORDER BY agent_name, memory_type;
+
 ROLLBACK;
