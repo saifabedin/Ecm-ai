@@ -40,6 +40,7 @@ const dbMigrationRouter = require('../src/routes/engines/db-migration');
 const { attachBrandContext } = require('../backend/middleware/brandContext.cjs');
 const { runOrchestrator } = require('../backend/controllers/orchestrator.cjs');
 const draftsController = require('../backend/controllers/drafts.cjs');
+const campaignsController = require('../backend/controllers/campaigns.cjs');
 const { PerformanceEngine } = require('../backend/analytics/performance-engine.cjs');
 const { isJobOwnedByTenant, addJob } = require('../backend/queues/jobQueue.cjs');
 const { getJobCapturePath, getRecentCapturedJobIds } = require('../backend/scripts/knowledge-brain-helper.cjs');
@@ -63,6 +64,32 @@ test('AI team proxy requires verified tenant authentication before forwarding', 
   const proxyRoute = aiTeamProxyRouter.stack.find(layer => layer.route && layer.route.path === '/*');
   assert.ok(proxyRoute, 'proxy route must be registered');
   assert.equal(proxyRoute.route.stack[0].handle, verifyToken);
+});
+
+test('campaign and draft controllers reject blank, global, and default tenant context before DB access', async () => {
+  const controllers = [
+    campaignsController.saveCampaign,
+    campaignsController.getCampaigns,
+    campaignsController.updateCampaignStatus,
+    draftsController.saveDraft,
+    draftsController.getDrafts,
+    draftsController.saveScheduledPost,
+    draftsController.getScheduledPosts,
+    draftsController.deleteScheduledPost,
+  ];
+  for (const tenant_id of [undefined, '', ' global ', 'DEFAULT']) {
+    for (const handler of controllers) {
+      const res = {
+        statusCode: 200,
+        body: null,
+        status(code) { this.statusCode = code; return this; },
+        json(body) { this.body = body; return this; },
+      };
+      await handler({ user: { id: 'test-user', tenant_id }, body: {}, params: {} }, res);
+      assert.equal(res.statusCode, 403, handler.name + ':' + String(tenant_id));
+      assert.match(res.body.error, /tenant context/i);
+    }
+  }
 });
 
 test('legacy API brand middleware requires matching signed JWT brand ownership', () => {
