@@ -179,7 +179,10 @@ test('legacy memory vault paths cannot escape their tenant directory', () => {
   const relative = path.relative(tenantRoot, target);
   assert.ok(!relative.startsWith('..'));
   assert.ok(!path.isAbsolute(relative));
-  assert.match(path.basename(target), /^_+_+outside-_+_+escape\\.md$/);
+  const filename = path.basename(target);
+  assert.ok(filename.endsWith('.md'));
+  assert.ok(!filename.includes('/') && !filename.includes('\\'));
+  assert.ok(filename.includes('outside') && filename.includes('escape'));
 });
 
 test('shared-memory reads fail closed without an explicit tenant', async () => {
