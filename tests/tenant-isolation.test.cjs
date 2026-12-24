@@ -203,6 +203,31 @@ test('PostgreSQL integration: tenant A cannot read, search, reference, cite, con
   }
 });
 
+
+test('Redis queue integration: tenant B cannot inspect tenant A job status or payload', {
+  skip: !process.env.REDIS_HOST && process.env.NODE_ENV !== 'test',
+}, async () => {
+  const jobId = `tenant-isolation-${process.pid}-${Date.now()}`;
+  const queued = await addJob('tenant-isolation-fixture', {
+    jobId,
+    tenant_id: 'tenant-a',
+    secret_marker: 'tenant-a-private-payload',
+  });
+  assert.equal(queued.success, true);
+  try {
+    const hidden = await require('../backend/queues/jobQueue.cjs').getJobStatus(jobId, 'tenant-b');
+    assert.deepEqual(hidden, { success: false, error: 'Job not found' });
+    const visible = await require('../backend/queues/jobQueue.cjs').getJobStatus(jobId, 'tenant-a');
+    assert.equal(visible.success, true);
+    assert.equal(visible.data.tenant_id, 'tenant-a');
+    assert.equal(visible.data.secret_marker, 'tenant-a-private-payload');
+  } finally {
+    const queue = require('../backend/queues/jobQueue.cjs').aiJobsQueue;
+    const job = await queue?.getJob(jobId);
+    if (job) await job.remove();
+  }
+});
+
 test('queue producer rejects missing, sentinel, and malformed tenants before enqueue', async () => {
   for (const tenantId of [undefined, null, '', 'global', 'DEFAULT', '../tenant-b']) {
     const result = await addJob('tenant-isolation-test', { tenant_id: tenantId });
