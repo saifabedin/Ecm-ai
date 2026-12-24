@@ -129,6 +129,48 @@ test('a user cannot submit onboarding changes for another brand', async () => {
   assert.equal(crossBrand.status, 403);
 });
 
+test('engine routes reject anonymous callers before workflow execution', async () => {
+  const response = await request('/api/engines/brand-knowledge/run', {
+    method: 'POST',
+    body: { input: { prompt: 'must not run' } }
+  });
+  assert.equal(response.status, 401);
+});
+
+test('engine routes require a brand context after authentication', async () => {
+  const jwt = require('jsonwebtoken');
+  const token = jwt.sign(
+    { user_id: 'route-test-user', brand_id: '11111111-1111-4111-8111-111111111111', role: 'admin' },
+    process.env.JWT_SECRET,
+    { algorithm: 'HS256', expiresIn: '5m' }
+  );
+  const response = await request('/api/engines/brand-knowledge/run', {
+    method: 'POST',
+    token,
+    body: { input: { prompt: 'must not run' } }
+  });
+  assert.equal(response.status, 400);
+  assert.match(response.body.message, /brand_id/i);
+});
+
+test('engine routes reject caller-supplied brand headers that differ from signed JWT ownership', async () => {
+  const jwt = require('jsonwebtoken');
+  const brandA = '11111111-1111-4111-8111-111111111111';
+  const brandB = '22222222-2222-4222-8222-222222222222';
+  const token = jwt.sign(
+    { user_id: 'route-test-user', brand_id: brandA, role: 'admin' },
+    process.env.JWT_SECRET,
+    { algorithm: 'HS256', expiresIn: '5m' }
+  );
+  const response = await request('/api/engines/brand-knowledge/run', {
+    method: 'POST',
+    token,
+    brandId: brandB,
+    body: { input: { prompt: 'must not run' } }
+  });
+  assert.equal(response.status, 403);
+});
+
 test('legacy scrypt seed credentials are accepted and upgraded to bcrypt', async () => {
   const email = `legacy-${Date.now()}@example.test`;
   const password = 'Legacy-Seed-123!';
