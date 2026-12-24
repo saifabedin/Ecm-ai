@@ -43,6 +43,17 @@ const { attachBrandContext } = require('../backend/middleware/brandContext.cjs')
 const { runOrchestrator } = require('../backend/controllers/orchestrator.cjs');
 const draftsController = require('../backend/controllers/drafts.cjs');
 const campaignsController = require('../backend/controllers/campaigns.cjs');
+const agentMemoryRouter = require('../backend/routes/agent-memory.cjs');
+const agentsRouter = require('../backend/routes/agents.cjs');
+const authRouter = require('../backend/routes/auth.cjs');
+const adminRouter = require('../backend/routes/admin.cjs');
+const billingRouter = require('../backend/routes/billing.cjs');
+const galaxyRouter = require('../backend/routes/galaxy.cjs');
+const knowledgeGraphRouter = require('../backend/routes/knowledge-graph.cjs');
+const onboardingRouter = require('../backend/routes/onboarding.cjs');
+const orchestratorRouter = require('../backend/routes/orchestrator.cjs');
+const { verifyToken: legacyVerifyToken } = require('../backend/middleware/auth.cjs');
+const requireSuperAdmin = require('../backend/middleware/requireSuperAdmin.cjs');
 const { PerformanceEngine } = require('../backend/analytics/performance-engine.cjs');
 const { isJobOwnedByTenant, addJob } = require('../backend/queues/jobQueue.cjs');
 const { getJobCapturePath, getRecentCapturedJobIds } = require('../backend/scripts/knowledge-brain-helper.cjs');
@@ -92,6 +103,42 @@ test('campaign and draft controllers reject blank, global, and default tenant co
       assert.match(res.body.error, /tenant context/i);
     }
   }
+});
+
+test('legacy route inventory: every tenant-data route is authenticated and admin routes are super-admin only', () => {
+  const hasGlobalMiddleware = (router, middleware) =>
+    router.stack.some(layer => layer.handle === middleware);
+  const allRoutesUse = (router, middleware) => {
+    const routes = router.stack.filter(layer => layer.route);
+    assert.ok(routes.length > 0, 'expected route definitions');
+    for (const layer of routes) {
+      assert.ok(layer.route.stack.some(item => item.handle === middleware),
+        'missing required middleware on ' + layer.route.path);
+    }
+  };
+
+  allRoutesUse(agentMemoryRouter, legacyVerifyToken);
+  allRoutesUse(agentsRouter, legacyVerifyToken);
+  allRoutesUse(orchestratorRouter, legacyVerifyToken);
+  allRoutesUse(knowledgeGraphRouter, legacyVerifyToken);
+  assert.ok(hasGlobalMiddleware(onboardingRouter, legacyVerifyToken));
+  assert.ok(hasGlobalMiddleware(billingRouter, legacyVerifyToken));
+  assert.ok(hasGlobalMiddleware(adminRouter, legacyVerifyToken));
+  assert.ok(hasGlobalMiddleware(adminRouter, requireSuperAdmin));
+  assert.ok(hasGlobalMiddleware(galaxyRouter, legacyVerifyToken));
+
+  const passwordRoute = authRouter.stack.find(layer => layer.route?.path === '/change-password');
+  assert.ok(passwordRoute);
+  assert.equal(passwordRoute.route.stack[0].handle, legacyVerifyToken);
+
+  for (const routePath of ['/subscribe', '/status']) {
+    const route = billingRouter.stack.find(layer => layer.route?.path === routePath);
+    assert.ok(route);
+    assert.equal(route.route.stack[0].handle, legacyVerifyToken);
+  }
+  // Public billing plans and signature-verified payment webhooks are intentional.
+  assert.ok(billingRouter.stack.some(layer => layer.route?.path === '/plans'));
+  assert.ok(billingRouter.stack.some(layer => layer.route?.path === '/webhook'));
 });
 
 test('legacy API brand middleware requires matching signed JWT brand ownership', () => {
