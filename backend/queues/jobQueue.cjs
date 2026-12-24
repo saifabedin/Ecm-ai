@@ -74,12 +74,18 @@ async function addJob(jobType, data) {
 }
 
 function isJobOwnedByTenant(job, tenantId) {
-  return Boolean(
-    tenantId &&
-    !['global', 'default'].includes(String(tenantId).toLowerCase()) &&
-    job &&
-    String(job.data?.tenant_id || '') === String(tenantId)
-  );
+  let verifiedTenantId;
+  try {
+    verifiedTenantId = requireTenantId(tenantId);
+  } catch (_error) {
+    return false;
+  }
+  if (!job || !job.data) return false;
+  try {
+    return requireTenantId(job.data.tenant_id) === verifiedTenantId;
+  } catch (_error) {
+    return false;
+  }
 }
 
 async function getJobStatus(jobId, tenantId) {
