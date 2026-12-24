@@ -329,3 +329,16 @@ The duplicate Engine 9 Redis/Queue constructor remains a reliability/configurati
 
 The disposable PostgreSQL integration test is now passing on run 51379624096 for the covered shared-memory operations. This closes the earlier missing-test-harness gap for those operations, but does not prove every API route or every production table is tenant-isolated. Continue route/data-module inventory and retain P0-A6 as open until all reachable paths are covered and production ownership/runtime evidence is resolved.
 
+## Direct legacy-module access hardening (2026-12-24)
+
+A second boundary was identified beyond HTTP route guards: direct imports of the legacy collaboration, galaxy, lessons, and system-health DB modules exposed unscoped SQL functions. All exported functions in these four modules now fail closed with a tenant-isolation-pending error until ownership and tenant-scoped keys are proven. A regression test enumerates every public export and verifies direct invocation rejects. This deliberately keeps the associated legacy features unavailable rather than risk cross-tenant reads or writes.
+
+Commits:
+- `44f637d` — collaboration module fail-closed
+- `f3d7fa6` — galaxy module fail-closed
+- `eb40773` — lessons module fail-closed
+- `dbc9c47` — system-health module fail-closed
+- `d153645` — direct-export regression test
+
+These changes are on `repair/phase-3-db-isolation` only. Await branch-head CI before treating them as verified. Production DB, production deployment, and `main` remain untouched.
+
