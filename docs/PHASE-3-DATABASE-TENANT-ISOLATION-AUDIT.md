@@ -444,3 +444,11 @@ Latest CI must pass before closing this code task. Worker/queue source review is
 - Canonical identity model and runtime-to-Neon target/schema mapping remain unresolved.
 - Six `public.memory` rows and 31 `public.shared_memory` rows with `global` ownership still require trusted provenance-based disposition or quarantine.
 - The CI PostgreSQL rehearsal is disposable and does not replace a production-like clone rehearsal, forward recovery, backup/restore, or trusted row-count reconciliation.
+
+
+## Read-only production evidence pack and latest branch verification (2026-12-25)
+
+- Added [`docs/P0-PRODUCTION-READONLY-EVIDENCE.sql`](P0-PRODUCTION-READONLY-EVIDENCE.sql), a read-only transaction containing metadata, constraint, redacted ownership aggregate, relation-count, migration-ledger candidate, and DB-role queries. It does not select record bodies or credentials and performs no DDL/DML.
+- Exact branch HEAD `4b68f75785ea377c107c7bf38e4d9dcab2f24d38` passed CI run [51683536924](https://github.com/saifabedin/Ecm-ai/actions/runs/51683536924): lint PASS, syntax PASS, tests PASS, frontend build PASS, Docker build PASS. Test job: 73 passed, 0 failed, 0 skipped.
+- This is an evidence-collection aid only. It has not been executed against production; no Neon access or production mutation occurred.
+- P0 remains OPEN pending trusted production runtime/schema mapping, ownership/provenance disposition, and a production-like clone/recovery/row-count rehearsal. P1 remains gated.
