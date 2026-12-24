@@ -405,6 +405,18 @@ test('legacy memory vault paths cannot escape their tenant directory', () => {
   assert.ok(filename.includes('outside') && filename.includes('escape'));
 });
 
+test('automation vault paths sanitize every filename segment and stay inside tenant directory', () => {
+  const { getVaultPath: getAutomationVaultPath } = require('../backend/scripts/capture-automations.cjs');
+  const tenantRoot = path.resolve(__dirname, '../vault/ECM-Knowledge-Brain/tenants/tenant-a');
+  const target = getAutomationVaultPath('tenant-a', '../../outside', '../../folder', '../../escape');
+  const relative = path.relative(tenantRoot, target);
+  assert.ok(!relative.startsWith('..'));
+  assert.ok(!path.isAbsolute(relative));
+  assert.ok(path.basename(target).endsWith('.md'));
+  assert.ok(!path.basename(target).includes('/') && !path.basename(target).includes('\\\\'));
+  assert.match(path.basename(target), /^[-A-Za-z0-9_]+_[-A-Za-z0-9_]+_[-A-Za-z0-9_]+\\.md$/);
+});
+
 test('shared-memory reads fail closed without an explicit tenant', async () => {
   await assert.rejects(sharedMemory.readMemory('memory-id'), /tenant context/i);
   await assert.rejects(sharedMemory.listMemory({}), /tenant context/i);
