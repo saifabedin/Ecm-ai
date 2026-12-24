@@ -167,9 +167,10 @@ async function captureErrorToVault(jobId, error, jobType, tenantId) {
   }, body);
 }
 
-async function captureDecisionToVault(title, description, impact) {
+async function captureDecisionToVault(title, description, impact, tenantId) {
+  const safeTenantId = requireTenantId(tenantId);
   const date = new Date().toISOString().split('T')[0];
-  const filePath = path.join(VAULT_ROOT, 'platform', FOLDER_MAP.decision, `decision_${date}.md`);
+  const filePath = getVaultPath(safeTenantId, 'decision', 'decisions', `${date}_${title}`);
   const body = [
     `# ${date}: ${title}`,
     ``,
@@ -187,14 +188,16 @@ async function captureDecisionToVault(title, description, impact) {
     type: 'decision-log',
     status: 'accepted',
     impact,
+    tenant_id: safeTenantId,
     created: date,
     tags: ['automated', 'decision'],
   }, body);
 }
 
-async function captureAutomationToVault(name, description, trigger) {
+async function captureAutomationToVault(name, description, trigger, tenantId) {
+  const safeTenantId = requireTenantId(tenantId);
   const safeName = name.replace(/[^A-Za-z0-9_-]+/g, '-');
-  const filePath = path.join(VAULT_ROOT, 'platform', FOLDER_MAP.automation, `automation_${safeName}.md`);
+  const filePath = getVaultPath(safeTenantId, 'automation', 'registry', safeName);
   const body = [
     `# ${name}`,
     ``,
@@ -210,6 +213,7 @@ async function captureAutomationToVault(name, description, trigger) {
     type: 'automation-registry',
     trigger,
     status: 'active',
+    tenant_id: safeTenantId,
     created: new Date().toISOString().split('T')[0],
     tags: ['automated', 'automation'],
   }, body);
@@ -221,4 +225,5 @@ module.exports = {
   captureErrorToVault,
   captureDecisionToVault,
   captureAutomationToVault,
+  getVaultPath,
 };
