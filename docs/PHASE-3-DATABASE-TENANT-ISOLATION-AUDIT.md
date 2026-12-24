@@ -355,3 +355,13 @@ The separate legacy logs writer now uses the shared tenant validator before inse
 
 CI for the combined branch head is pending. Do not call this route-audit item verified until CI passes. The remaining API surface and background integrations still require review. No production database, deployment, or `main` changes.
 
+## Legacy API brand-claim enforcement (2026-12-24)
+
+The separate `backend/api-server.cjs` stack applies JWT authentication and then `requireBrandId`, but the old middleware previously allowed any authenticated JWT with no `brand_id` claim to select an arbitrary request-supplied brand UUID. It now requires a signed JWT brand claim for normal users and exact equality with the requested brand; only a signed `super_admin` role may select another brand. Regression tests cover matching, mismatched, missing-claim, and super-admin cases.
+
+Commits:
+- `5a10206` — enforce signed JWT brand ownership in legacy API middleware
+- `8bbe59e` — regression tests for the legacy middleware
+
+Combined with `f8051bd`, both command API stacks now enforce brand ownership before actions. The logs writer validation change (`03f22aa`) also uses the shared tenant validator. Latest branch-head CI remains the acceptance check; all changes remain branch-only.
+
