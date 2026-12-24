@@ -31,6 +31,7 @@ const legacyMemory = require('../backend/db/memory.cjs');
 process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://test:test@127.0.0.1:5432/ecm_test';
 const { assertCompatibleSchema } = require('../src/database/migrate.js');
 const { requireTenantId } = require('../backend/utils/tenantContext.cjs');
+const { createWorkerJobContext } = require('../backend/queues/worker-job-context.cjs');
 const { getVaultPath } = require('../backend/scripts/capture-automations.cjs');
 const { verifyBrandOwnership } = require('../src/middleware/brandId.js');
 const { requireBrandId: requireLegacyBrandId } = require('../backend/middleware/requireBrandId.cjs');
@@ -389,6 +390,46 @@ test('active UUID migration preflight accepts a fresh schema and compatible UUID
     },
   };
   await assert.doesNotReject(assertCompatibleSchema(client));
+});
+
+test('worker rejects missing, malformed, and sentinel tenants before creating downstream context', () => {
+  for (const tenant_id of [undefined, null, '', ' global ', 'DEFAULT', '../tenant-b']) {
+    assert.throws(
+      () => createWorkerJobContext({ id: 'job-1', name: 'research', data: { tenant_id } }),
+      /tenant identifier/i,
+      String(tenant_id)
+    );
+  }
+  assert.throws(() => createWorkerJobContext({ id: 'job-1', name: 'research', data: null }), /tenant identifier/i);
+});
+
+test('worker preserves the verified tenant across normalized processing context', () => {
+  const context = createWorkerJobContext({
+    id: 'job-tenant-a',
+    name: 'research',
+    data: { tenant_id: ' tenant-a ', prompt: 'safe input', correlationId: 'corr-test' },
+  });
+  assert.equal(context.tenantId, 'tenant-a');
+  assert.equal(context.jobId, 'job-tenant-a');
+  assert.equal(context.jobType, 'research');
+  assert.equal(context.correlationId, 'corr-test');
+  assert.deepEqual(context.data, {
+    prompt: 'safe input',
+    correlationId: 'corr-test',
+    tenant_id: 'tenant-a',
+  });
+});
+
+test('worker derives a correlation ID and rejects malformed queue envelopes', () => {
+  const context = createWorkerJobContext({
+    id: 42,
+    name: 'automation',
+    data: { tenant_id: 42, payload: { safe: true } },
+  });
+  assert.equal(context.correlationId, 'corr_42');
+  assert.equal(context.data.tenant_id, '42');
+  assert.throws(() => createWorkerJobContext({ id: '', name: 'research', data: { tenant_id: 'tenant-a' } }), /job identifier/i);
+  assert.throws(() => createWorkerJobContext({ id: 'job-1', name: '', data: { tenant_id: 'tenant-a' } }), /job type/i);
 });
 
 test('queue tenant context rejects missing and sentinel identifiers', () => {
