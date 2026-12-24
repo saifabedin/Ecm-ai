@@ -32,6 +32,7 @@ process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://test:test@1
 const { assertCompatibleSchema } = require('../src/database/migrate.js');
 const { requireTenantId } = require('../backend/utils/tenantContext.cjs');
 const { verifyBrandOwnership } = require('../src/middleware/brandId.js');
+const { requireBrandId: requireLegacyBrandId } = require('../backend/middleware/requireBrandId.cjs');
 const dbMigrationRouter = require('../src/routes/engines/db-migration');
 const { attachBrandContext } = require('../backend/middleware/brandContext.cjs');
 const { runOrchestrator } = require('../backend/controllers/orchestrator.cjs');
@@ -53,6 +54,27 @@ function runAuth(token) {
   return { req, res, nextCalled };
 }
 
+
+
+test('legacy API brand middleware requires matching signed JWT brand ownership', () => {
+  const brandA = '11111111-1111-4111-8111-111111111111';
+  const brandB = '22222222-2222-4222-8222-222222222222';
+  const invoke = (user, requestedBrand) => {
+    const req = { body: { brand_id: requestedBrand }, query: {}, params: {}, user };
+    const res = { statusCode: 200, body: null, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+    let nextCalled = false;
+    requireLegacyBrandId(req, res, () => { nextCalled = true; });
+    return { req, res, nextCalled };
+  };
+  assert.equal(invoke({ user_id: 'user-a', brand_id: brandA }, brandA).nextCalled, true);
+  const crossBrand = invoke({ user_id: 'user-a', brand_id: brandA }, brandB);
+  assert.equal(crossBrand.nextCalled, false);
+  assert.equal(crossBrand.res.statusCode, 403);
+  const missingClaim = invoke({ user_id: 'legacy-user' }, brandB);
+  assert.equal(missingClaim.nextCalled, false);
+  assert.equal(missingClaim.res.statusCode, 403);
+  assert.equal(invoke({ user_id: 'admin', role: 'super_admin' }, brandB).nextCalled, true);
+});
 
 test('brand ownership middleware blocks cross-brand command access', () => {
   const invoke = (user, brandId) => {
