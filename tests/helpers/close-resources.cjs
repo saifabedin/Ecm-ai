@@ -24,7 +24,12 @@ async function closeTestResources() {
   const queuePath = require.resolve('../../backend/queues/jobQueue.cjs');
   if (require.cache[queuePath]) {
     const queueModule = require(queuePath);
-    if (queueModule.aiJobsQueue) await queueModule.aiJobsQueue.close();
+    if (queueModule.aiJobsQueue) {
+      // Disconnect first to interrupt any lingering Redis command, then run
+      // BullMQ's normal close path so the test process cannot retain sockets.
+      await queueModule.aiJobsQueue.disconnect();
+      await queueModule.aiJobsQueue.close();
+    }
   }
 }
 
