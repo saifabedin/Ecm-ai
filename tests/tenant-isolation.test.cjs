@@ -32,7 +32,9 @@ const legacyMemory = require('../backend/db/memory.cjs');
 process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://test:test@127.0.0.1:5432/ecm_test';
 const { assertCompatibleSchema } = require('../src/database/migrate.js');
 const { requireTenantId } = require('../backend/utils/tenantContext.cjs');
-const { createWorkerJobContext, createWorkerFailureLog } = require('../backend/queues/worker-job-context.cjs');
+const { createWorkerJobContext, createWorkerFailureLog, createTenantScopedProcessor } = require('../backend/queues/worker-job-context.cjs');
+const { Queue, Worker, QueueEvents } = require('bullmq');
+const { createRedisConnection } = require('../backend/config/redis.cjs');
 const { getVaultPath } = require('../backend/scripts/capture-automations.cjs');
 const { verifyBrandOwnership } = require('../src/middleware/brandId.js');
 const { requireBrandId: requireLegacyBrandId } = require('../backend/middleware/requireBrandId.cjs');
@@ -260,6 +262,52 @@ test('Redis queue integration: tenant B cannot inspect tenant A job status or pa
     const queue = require('../backend/queues/jobQueue.cjs').aiJobsQueue;
     const job = await queue?.getJob(jobId);
     if (job) await job.remove();
+  }
+});
+
+test('Redis worker integration: tenant context is validated before processing and survives real failures', {
+  skip: process.env.NODE_ENV !== 'test',
+}, async () => {
+  const queueName = `tenant-worker-it-${process.pid}-${Date.now()}`;
+  const queue = new Queue(queueName, { connection: createRedisConnection() });
+  const queueEvents = new QueueEvents(queueName, { connection: createRedisConnection() });
+  const handlerCalls = [];
+  let failureLog;
+  const processor = createTenantScopedProcessor(async (job, context) => {
+    handlerCalls.push({ jobId: context.jobId, tenantId: context.tenantId });
+    if (job.data.shouldFail) {
+      const originalError = new Error('simulated agent processing failure');
+      failureLog = createWorkerFailureLog(context, originalError);
+      throw originalError;
+    }
+    return { tenantId: context.tenantId, processed: true };
+  });
+  const worker = new Worker(queueName, processor, { connection: createRedisConnection(), concurrency: 1 });
+
+  try {
+    await Promise.all([queue.waitUntilReady(), queueEvents.waitUntilReady(), worker.waitUntilReady()]);
+    const successJob = await queue.add('success', { tenant_id: ' tenant-a ' }, { attempts: 1 });
+    const failureJob = await queue.add('failure', { tenant_id: 'tenant-b', shouldFail: true }, { attempts: 1 });
+    const unownedJob = await queue.add('unowned', { prompt: 'must never reach handler' }, { attempts: 1 });
+
+    const success = await successJob.waitUntilFinished(queueEvents, 15000);
+    assert.deepEqual(success, { tenantId: 'tenant-a', processed: true });
+    await assert.rejects(failureJob.waitUntilFinished(queueEvents, 15000), /simulated agent processing failure/);
+    await assert.rejects(unownedJob.waitUntilFinished(queueEvents, 15000), /tenant identifier/i);
+
+    assert.deepEqual(handlerCalls, [
+      { jobId: successJob.id, tenantId: 'tenant-a' },
+      { jobId: failureJob.id, tenantId: 'tenant-b' },
+    ]);
+    assert.equal(failureLog.tenant_id, 'tenant-b');
+    assert.equal(failureLog.job_id, failureJob.id);
+    assert.equal(failureLog.status, 'failed');
+    assert.equal(failureLog.error, 'simulated agent processing failure');
+  } finally {
+    await worker.close();
+    await queueEvents.close();
+    await queue.obliterate({ force: true });
+    await queue.close();
   }
 });
 
