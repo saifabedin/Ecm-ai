@@ -171,6 +171,46 @@ test('engine routes reject caller-supplied brand headers that differ from signed
   assert.equal(response.status, 403);
 });
 
+test('command routes reject anonymous callers and requests without a brand context', async () => {
+  const anonymous = await request('/api/command', {
+    method: 'POST',
+    body: { command: '/status' }
+  });
+  assert.equal(anonymous.status, 401);
+
+  const jwt = require('jsonwebtoken');
+  const token = jwt.sign(
+    { user_id: 'command-test-user', brand_id: '11111111-1111-4111-8111-111111111111', role: 'admin' },
+    process.env.JWT_SECRET,
+    { algorithm: 'HS256', expiresIn: '5m' }
+  );
+  const missingBrand = await request('/api/command', {
+    method: 'POST',
+    token,
+    body: { command: '/status' }
+  });
+  assert.equal(missingBrand.status, 400);
+  assert.match(missingBrand.body.message, /brand_id/i);
+});
+
+test('command routes reject a caller-selected brand outside signed JWT ownership', async () => {
+  const jwt = require('jsonwebtoken');
+  const brandA = '11111111-1111-4111-8111-111111111111';
+  const brandB = '22222222-2222-4222-8222-222222222222';
+  const token = jwt.sign(
+    { user_id: 'command-test-user', brand_id: brandA, role: 'admin' },
+    process.env.JWT_SECRET,
+    { algorithm: 'HS256', expiresIn: '5m' }
+  );
+  const response = await request('/api/command', {
+    method: 'POST',
+    token,
+    brandId: brandB,
+    body: { command: '/status' }
+  });
+  assert.equal(response.status, 403);
+});
+
 test('legacy scrypt seed credentials are accepted and upgraded to bcrypt', async () => {
   const email = `legacy-${Date.now()}@example.test`;
   const password = 'Legacy-Seed-123!';
