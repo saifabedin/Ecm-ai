@@ -4,12 +4,13 @@
 // a Bearer token which the frontend must supply and we pass through.
 const { Router } = require("express");
 const axios = require("axios");
+const { verifyToken } = require("../middleware/auth.cjs");
 
 const TEAM_BASE = process.env.AI_TEAM_URL || "http://localhost:4100";
 
 const router = Router();
 
-router.all("/*", async (req, res, next) => {
+router.all("/*", verifyToken, async (req, res, next) => {
   try {
     const target = `${TEAM_BASE}${req.path}`;
     const params = req.query;
