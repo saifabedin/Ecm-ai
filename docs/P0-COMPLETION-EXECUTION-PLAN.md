@@ -67,3 +67,17 @@ P1 may begin only after the branch has green CI and all code-level P0 gates pass
 - No guessed mapping of global rows to tenants.
 - No enabling legacy graph/collaboration/knowledge features before isolation proof.
 - No merge to `main`, staging deployment, production deployment, or new infrastructure provisioning without separate approval.
+
+
+## Gate status update (2026-12-25)
+
+| Gate | Status | Evidence / remaining work |
+|---|---|---|
+| 1 — Green deterministic CI | PASS | Exact branch HEAD `094cb5cc03235127b8b1f6195d47c5982a475119`; CI [51683800702](https://github.com/saifabedin/Ecm-ai/actions/runs/51683800702): lint, syntax, test, frontend build, Docker build all PASS. The preceding exact code/test HEAD recorded 73/73 tests, zero skipped. |
+| 2 — Tenant boundary regression coverage | PASS for reviewed code paths | PostgreSQL tenant A/B, Redis/BullMQ job visibility/worker context, route authorization, queue rejection, and tenant-vault traversal tests pass in disposable CI services. See audit report. |
+| 3 — Identity/schema contract | PARTIAL / BLOCKED | Repository inventory documents UUID-brand and integer-tenant migration families and multiple pool constructors. Production runtime-to-Neon mapping and canonical identity selection still require trusted operator evidence. Read-only query pack: `P0-PRODUCTION-READONLY-EVIDENCE.sql`. |
+| 4 — Legacy data disposition | BLOCKED on trusted evidence | Six `public.memory` tenant/brand pairs and 31 `public.shared_memory` global rows remain unclassified by trusted provenance. No assignment is inferred; affected legacy graph/collaboration/knowledge APIs remain disabled. |
+| 5 — Migration rehearsal | PARTIAL | Disposable PostgreSQL migration idempotency and transaction rollback rehearsal pass in CI. No production-like clone/Neon branch rehearsal, backup/restore drill, forward-recovery proof, or trusted row-count reconciliation has been performed. |
+| 6 — Evidence and sign-off | OPEN | Code-level evidence is documented. External production schema/runtime/provenance evidence and sign-off remain outstanding. |
+
+P0 is **not complete**. Do not begin P1 implementation until the blocked production evidence and recovery/disposition gates are resolved. No production DB access or writes, deployment, or merge to `main` occurred during this update.
