@@ -1,4 +1,5 @@
 const pool = require("./client.cjs");
+const { requireTenantId } = require("../utils/tenantContext.cjs");
 
 async function logInfo({
   jobId,
@@ -14,8 +15,10 @@ async function logInfo({
     return;
   }
 
-  if (tenant_id === undefined || tenant_id === null || tenant_id === '' ||
-      ['global', 'default'].includes(String(tenant_id).toLowerCase())) {
+  let verifiedTenantId;
+  try {
+    verifiedTenantId = requireTenantId(tenant_id);
+  } catch (_err) {
     console.warn('[Logs] Skipping tenant log without a verified tenant identifier');
     return;
   }
@@ -24,7 +27,7 @@ async function logInfo({
     await pool.query(
       `INSERT INTO logs (job_id, engine, status, tenant_id, input, output, error)
        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [jobId, engine, status, tenant_id,
+      [jobId, engine, status, verifiedTenantId,
        input !== null && input !== undefined ? JSON.stringify(input) : null,
        output !== null && output !== undefined ? JSON.stringify(output) : null,
        error]
