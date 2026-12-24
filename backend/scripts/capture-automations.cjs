@@ -29,9 +29,16 @@ const FOLDER_MAP = {
 function getVaultPath(tenantId, type, subfolder, recordId) {
   const safeTenantId = requireTenantId(tenantId);
   const folder = FOLDER_MAP[type] || FOLDER_MAP['default'];
+  // type is also embedded in the filename; sanitize every path segment.
+  const safeType = String(type || 'default').replace(/[^A-Za-z0-9_-]/g, '-');
   const safeSubfolder = String(subfolder || 'record').replace(/[^A-Za-z0-9_-]/g, '-');
   const safeRecordId = String(recordId || 'record').replace(/[^A-Za-z0-9_-]/g, '-');
-  return path.join(VAULT_ROOT, 'tenants', safeTenantId, folder, `${type}_${safeSubfolder}_${safeRecordId}.md`);
+  const tenantRoot = path.resolve(VAULT_ROOT, 'tenants', safeTenantId);
+  const target = path.resolve(tenantRoot, folder, `${safeType}_${safeSubfolder}_${safeRecordId}.md`);
+  if (target !== tenantRoot && !target.startsWith(tenantRoot + path.sep)) {
+    throw new Error('Vault path must remain inside the authenticated tenant directory');
+  }
+  return target;
 }
 
 function ensureVaultDir(filePath) {
