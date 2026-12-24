@@ -233,6 +233,22 @@ test('shared-memory never treats the global sentinel as a tenant', async () => {
   await assert.rejects(sharedMemory.getStats(' Default '), /tenant context/i);
 });
 
+test('legacy unscoped data modules reject direct calls until tenant ownership is proven', async () => {
+  const modules = [
+    ['../backend/db/collaboration.cjs', ['createChain', 'getChain', 'listChains', 'updateChainStatus', 'logStep', 'completeStep', 'getChainSteps', 'executeChain', 'getCollaborationStats']],
+    ['../backend/db/galaxy.cjs', ['createNode', 'getNode', 'findNode', 'listNodes', 'searchNodes', 'updateNodeActivity', 'createEdge', 'getEdges', 'tracePath', 'buildGalaxyFromVault', 'getGalaxyStats']],
+    ['../backend/db/lessons.cjs', ['extractLesson', 'storeLesson', 'linkLessonToGraph', 'scoreLesson', 'detectPatterns', 'generateRecommendations', 'listLessons', 'runLessonAgent', 'getLessonsStats']],
+    ['../backend/db/system-health.cjs', ['calculateSystemHealth', 'getLatestHealth', 'getHealthHistory']],
+  ];
+  for (const [modulePath, exports] of modules) {
+    const api = require(modulePath);
+    for (const name of exports) {
+      assert.equal(typeof api[name], 'function', modulePath + ':' + name);
+      await assert.rejects(api[name](), /Tenant isolation pending/i, modulePath + ':' + name);
+    }
+  }
+});
+
 test('legacy galaxy router loads with its fail-closed auth guard', () => {
   const galaxyRouter = require('../backend/routes/galaxy.cjs');
   assert.equal(typeof galaxyRouter, 'function');
