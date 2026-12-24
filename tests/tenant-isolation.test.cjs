@@ -37,6 +37,10 @@ const { Queue, Worker, QueueEvents } = require('bullmq');
 const { createRedisConnection } = require('../backend/config/redis.cjs');
 const { getVaultPath } = require('../backend/scripts/capture-automations.cjs');
 const { verifyBrandOwnership } = require('../src/middleware/brandId.js');
+const { createEngineRouter } = require('../src/utils/engineHandler.js');
+const { authenticateJWT } = require('../src/middleware/auth.js');
+const { requireBrandId } = require('../src/middleware/brandId.js');
+const { engineRateLimiter } = require('../src/middleware/rateLimiter.js');
 const { requireBrandId: requireLegacyBrandId } = require('../backend/middleware/requireBrandId.cjs');
 const dbMigrationRouter = require('../src/routes/engines/db-migration');
 const { attachBrandContext } = require('../backend/middleware/brandContext.cjs');
@@ -142,6 +146,29 @@ test('legacy route inventory: every tenant-data route is authenticated and admin
   // Public billing plans and signature-verified payment webhooks are intentional.
   assert.ok(billingRouter.stack.some(layer => layer.route?.path === '/plans'));
   assert.ok(billingRouter.stack.some(layer => layer.route?.path === '/webhook'));
+});
+
+test('all active UUID engine routes enforce JWT, requested brand ownership, and rate limiting before handlers', () => {
+  const slugs = [
+    'brand-knowledge', 'market-intelligence', 'strategy-planning',
+    'content-generation', 'image-generation', 'video-generation',
+    'publishing-spider', 'ads-management', 'campaign-creator',
+    'daily-performance', 'campaign-activate', 'perf-tracking',
+    'optimization-spider', 'orchestrator-brain',
+  ];
+  const expected = [authenticateJWT, requireBrandId, verifyBrandOwnership, engineRateLimiter];
+  for (const slug of slugs) {
+    const router = createEngineRouter({ slug, name: slug, description: slug });
+    for (const routePath of ['/run', '/status/:job_id']) {
+      const layer = router.stack.find(item => item.route?.path === routePath);
+      assert.ok(layer, slug + ' missing ' + routePath);
+      assert.equal(layer.route.stack.length, expected.length + 1);
+      expected.forEach((middleware, index) => {
+        assert.equal(layer.route.stack[index].handle, middleware,
+          slug + ' ' + routePath + ' middleware order at index ' + index);
+      });
+    }
+  }
 });
 
 test('legacy API brand middleware requires matching signed JWT brand ownership', () => {
