@@ -208,3 +208,11 @@ Latest exact branch HEAD: `e4c335e659c623660e05d98d5c9e9dca9ab02cbb`. GitHub Act
 - The active UUID-brand migration and legacy integer-tenant migration are distinct schema families. The former must refuse on the current public identity shape; the latter's identity preflight is compatible, but ownership and shared-memory gates remain unresolved. Do not run either migration against production.
 - Counts remain: 6 unassigned legacy `memory` rows, 31 global `shared_memory` rows, 24 users / 28 tenants (8 linked owner IDs; no dangling owner IDs). No ownership assignments were inferred.
 - Latest documentation CI [51700292013](https://github.com/saifabedin/Ecm-ai/actions/runs/51700292013) PASS. P0 remains OPEN; P1 entry condition is not met.
+
+
+## P0 progress — legacy memory ownership gate (2026-12-25)
+
+- Neon read-only aggregate check: 6 legacy `public.memory` rows; 1 sentinel/unowned tenant value, 5 non-sentinel values unmatched to `public.tenants.id`, and 0 matching tenant IDs. No row contents or personal identifiers were retrieved.
+- Implemented schema/type validation plus a pre-DDL orphan/sentinel tenant guard in `backend/db/migrate.cjs`; added regression tests. This is a fail-closed safeguard, not a backfill or ownership resolution.
+- Initial CI caught a malformed test regex; fixed. Latest CI [51719442338](https://github.com/saifabedin/Ecm-ai/actions/runs/51719442338) PASS: 79 tests, 0 failed/0 skipped; lint, syntax and builds PASS.
+- P0 remains OPEN pending trusted provenance or quarantine decision for the six rows, a policy for 31 global shared-memory rows, and representative migration/recovery proof. No production writes, deploy, or main merge.
