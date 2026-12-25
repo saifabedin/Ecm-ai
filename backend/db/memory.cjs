@@ -9,7 +9,7 @@ const VAULT_ROOT = path.resolve(__dirname, '../../vault/ECM-Knowledge-Brain');
 
 function validateMemoryTenantId(tenantId) {
   try {
-    return validateMemoryTenantId(tenantId);
+    return requireTenantId(tenantId);
   } catch (error) {
     throw new Error('A verified tenant identifier is required for memory access: ' + error.message);
   }
