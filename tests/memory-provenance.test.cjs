@@ -50,6 +50,8 @@ test('platform-global provenance requires non-customer classification and two-pe
   assert.equal(hasApprovedPlatformGlobalProvenance({ ...evidence, customerDataExcluded: false }), false);
   assert.equal(hasApprovedPlatformGlobalProvenance({ ...evidence, approvedBy: 'reviewer-a' }), false);
   assert.equal(hasApprovedPlatformGlobalProvenance({ ...evidence, classification: 'customer_context' }), false);
+  assert.equal(classifyMemoryProvenance({ tenantId: 'global', evidence }).status, 'approved_platform_global');
+  assert.equal(classifyMemoryProvenance({ tenantId: 'global', evidence: { ...evidence, approvedBy: 'reviewer-a' } }).status, 'quarantined');
 });
 
 test('unverified legacy and global records remain quarantined', () => {
