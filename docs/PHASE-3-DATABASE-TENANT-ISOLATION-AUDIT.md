@@ -534,3 +534,12 @@ Latest branch CI at this review: [run 51688282063](https://github.com/saifabedin
 A follow-up code review found that `backend/db/migrate-shared-memory.cjs`'s existing-row preflight did not explicitly match blank/whitespace-only tenant IDs, although the failure message stated that it did. The predicate now includes `BTRIM(tenant_id::text) = ''` alongside NULL and case/whitespace-normalized `global`/`default` checks. `tests/legacy-schema-guard.test.cjs` includes a regression assertion for the blank and sentinel predicates.
 
 Verification on exact source/test HEAD `842da17b4c441ee0049ba5aef85be66f8ad036a7`: [CI run 51690769085](https://github.com/saifabedin/Ecm-ai/actions/runs/51690769085) PASS — 75 tests passed, zero failed, zero skipped; lint, syntax, frontend build and Docker build all passed. This guard fix is local code only; Neon production was not modified.
+
+
+### Tenant A/B PostgreSQL isolation integration verification (2026-12-25)
+
+- Added/verified a real PostgreSQL integration fixture in CI using the disposable PostgreSQL 16 service; it is gated to test mode and loopback database URLs only.
+- The fixture creates isolated tenant-A, tenant-B, and sentinel-global records plus same-tenant and cross-tenant reference/conflict edges. It exercises tenant-A read, list/count, keyword-search fallback, cite, parent assignment, reference creation in both directions, reference enumeration, relevance scoring, conflict enumeration/resolution, and aggregate stats against tenant-B/global records.
+- Cross-tenant attempts returned no data/no mutation; tenant-A reads/search/stats contained only tenant-A records. A deliberately pre-existing cross-tenant reference/conflict edge was hidden and could not be mutated through tenant-A scoped operations.
+- Exact branch HEAD: `65fe73cbea952a835c2c18a4fe019f64fb07be02`. CI: [run 51698847113](https://github.com/saifabedin/Ecm-ai/actions/runs/51698847113) PASS — 76 tests passed, zero failed, zero skipped; lint, syntax, frontend build, and Docker build all passed.
+- This closes the code-level P0 cross-tenant shared-memory integration-test gate (P0-A6). It does not establish production record ownership, runtime-to-Neon mapping, global corpus policy, or representative production migration/recovery. P0 therefore remains OPEN. No production database was accessed or changed by this CI run; no deployment or merge to main occurred.
