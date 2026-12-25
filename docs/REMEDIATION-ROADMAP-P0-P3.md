@@ -164,3 +164,22 @@ A green CI run is necessary but not sufficient for a phase involving production 
 - Tenant-vault filename path traversal is fixed and regression-tested.
 - Continue P0 route/module inventory and evidence review. Production canonical identity/runtime mapping, provenance for six `public.memory` rows and 31 global `shared_memory` rows, and a trusted production-like migration/restore rehearsal remain outstanding. P0 is not accepted; P1 implementation must not start.
 - No production DB changes, deployments, or `main` merge.
+
+
+## P0 execution checkpoint — 2026-12-25
+
+Latest exact branch HEAD: `e4c335e659c623660e05d98d5c9e9dca9ab02cbb`. GitHub Actions run [51689429889](https://github.com/saifabedin/Ecm-ai/actions/runs/51689429889) completed successfully on that exact SHA: test, lint, syntax, and build (including Docker build) all PASS. The preceding documentation commits [74d1521](https://github.com/saifabedin/Ecm-ai/commit/74d15210cd52c046ccf6099ee31f50658be104c8) and [eb3f5a1](https://github.com/saifabedin/Ecm-ai/commit/eb3f5a1aea91aa0a9ea13bacad2ffe9b747a092d) also passed their own CI runs.
+
+### Updated P0 disposition
+- AWS Ubuntu API/worker hosts are deleted and explicitly out of scope; no server recovery or secret retrieval is required. Historical runtime-to-Neon mapping is unknown and must remain labelled unknown, not reconstructed by inference. A future clean deployment must have a fresh, explicit runtime configuration contract.
+- The six `public.memory` records have no trusted owner match in inspected identity candidates. Default future-import disposition is **quarantine / do not import into tenant-private storage** until trusted provenance appears.
+- The 31 `public.shared_memory` records remain `global`. Treat them as **global-only quarantined/disabled** for application retrieval until an explicit platform-global content/security policy is approved. Do not assign them to tenants.
+- No production writes, DDL, DML, branch/snapshot operations, restore, deployment, or `main` merge occurred.
+
+### Remaining P0 blockers (not fixable by code inference)
+1. No retained Neon snapshot exists; production-like backup/restore and row-count reconciliation cannot be demonstrated from current Neon snapshot inventory.
+2. The six legacy memory owner pairs remain unverified; their quarantine disposition is documented, but original ownership is unresolved.
+3. Product/security owner must explicitly approve whether any of the 31 global knowledge records are intended platform-global content or whether they must remain permanently archived. Until then all remain disabled for tenant-facing retrieval.
+4. Historical runtime identity remains unknown because the AWS hosts are deleted. This is not a reason to recover them; it is a documented limitation for any claim about the old runtime.
+
+**Gate decision:** CI and code-level tenant boundary tests are green. P0 remains OPEN for the above production-evidence and policy gates. P1 implementation has not started. The next safe engineering work is to ensure all migration/export/import paths enforce the quarantine default and that no tenant-facing route can surface `global` rows.
