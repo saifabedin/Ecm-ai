@@ -790,3 +790,12 @@ test('active UUID migration preflight rejects mixed legacy identity columns', as
   };
   await assert.rejects(assertCompatibleSchema(client), /Blocked active UUID-brand migration/i);
 });
+
+
+test('legacy memory vault rejects whitespace-padded global/default tenant IDs', () => {
+  const { getVaultPath } = require('../backend/db/memory.cjs');
+  for (const tenantId of [' global ', ' DEFAULT ', '   ']) {
+    assert.throws(() => getVaultPath(tenantId, 'research', 'memory-1'), /verified tenant identifier/i);
+  }
+  assert.match(getVaultPath('tenant-a', 'research', 'memory-1'), /tenants[\\/]tenant-a[\\/]/);
+});
