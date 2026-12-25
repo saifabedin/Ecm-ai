@@ -94,3 +94,17 @@ Owner confirmed `winter-mud-56640157` is the actual ECM-AI Neon production proje
 - P0 gate 3 remains PARTIAL/BLOCKED on runtime-to-branch mapping and canonical identity contract. Gate 4 remains BLOCKED on historical memory/global knowledge disposition. Gate 5 remains PARTIAL: disposable CI migration/rollback tests pass, but no retained snapshot or production-like clone exists for data reconciliation. Gate 6 remains OPEN.
 
 The read-only SQL evidence pack now includes aggregate historical agent-run and memory candidate matching checks. No raw row content, personal identifiers, credentials, or secrets were queried. No production writes, migrations, snapshots, branch operations, deployment, or main merge were performed.
+
+
+## Latest code-review and CI checkpoint (2026-12-25)
+
+- A targeted review found that the shared-memory migration preflight rejected NULL and `global`/`default` tenant values but its SQL predicate did not explicitly reject blank/whitespace-only values, despite the error text claiming it did.
+- Fixed `backend/db/migrate-shared-memory.cjs` to include `BTRIM(tenant_id::text) = ''` in the pre-DDL rejection predicate. Added regression coverage in `tests/legacy-schema-guard.test.cjs` to assert the blank and sentinel predicates remain present.
+- Exact branch HEAD `842da17b4c441ee0049ba5aef85be66f8ad036a7`; CI [51690769085](https://github.com/saifabedin/Ecm-ai/actions/runs/51690769085) is fully green: test 75/75, 0 failed, 0 skipped; lint PASS; syntax PASS; frontend and Docker build PASS.
+- This is a source-level safety fix only. It did not connect to or mutate Neon production.
+
+### Updated gate decision
+
+Gate 1: PASS on the exact HEAD above. Gate 2: PASS for the covered code paths, with the 75-test CI run. Gate 3: source-level incompatible migration guards PASS; historical runtime mapping remains unknown because AWS hosts were deleted and is not a recovery task. Gate 4: default quarantine disposition is documented for the six unmatched `public.memory` rows; all 31 global shared-memory rows remain disabled from tenant-facing retrieval pending explicit global-content policy. Gate 5: CI disposable PostgreSQL migration/idempotency/rollback tests PASS; production-like backup/restore and row-count reconciliation remain unproven because Neon reports zero retained snapshots and no clone was authorized. Gate 6 remains OPEN pending the external policy and recovery evidence above.
+
+P0 remains OPEN; no P1 implementation, production write, migration, deployment, snapshot/branch operation, or merge to `main` was performed.
