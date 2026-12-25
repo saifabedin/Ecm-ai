@@ -95,3 +95,15 @@ test('shared-memory schema guard rejects missing or incompatible column types', 
   )), false);
   assert.equal(hasCompatibleSharedMemorySchema(null), false);
 });
+
+
+test('shared-memory migration preflight rejects blank tenant IDs before DDL', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const migration = fs.readFileSync(
+    path.join(__dirname, '../backend/db/migrate-shared-memory.cjs'),
+    'utf8'
+  );
+  assert.match(migration, /BTRIM\(tenant_id::text\)\s*=\s*''/);
+  assert.match(migration, /LOWER\(BTRIM\(tenant_id::text\)\)\s+IN\s*\('global',\s*'default'\)/);
+});
