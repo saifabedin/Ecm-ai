@@ -6,16 +6,14 @@ const path = require('path');
 
 const VAULT_ROOT = path.resolve(__dirname, '../../vault/ECM-Knowledge-Brain');
 
+const { normalizeTenantId } = require('./memory-provenance.cjs');
+
 function requireTenantId(tenantId) {
-  if (tenantId === undefined || tenantId === null) {
-    throw new Error('A valid authenticated tenant context is required');
+  try {
+    return normalizeTenantId(tenantId);
+  } catch (error) {
+    throw new Error('A valid authenticated tenant context is required: ' + error.message);
   }
-  const normalized = String(tenantId).trim();
-  if (!normalized || ['global', 'default'].includes(normalized.toLowerCase())) {
-    throw new Error('A valid authenticated tenant context is required');
-  }
-  if (!/^[A-Za-z0-9_-]+$/.test(normalized)) throw new Error('Invalid tenant identifier');
-  return normalized;
 }
 
 const VAULT_FOLDER_MAP = {
