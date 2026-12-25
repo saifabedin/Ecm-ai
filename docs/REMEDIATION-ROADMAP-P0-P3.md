@@ -183,3 +183,12 @@ Latest exact branch HEAD: `e4c335e659c623660e05d98d5c9e9dca9ab02cbb`. GitHub Act
 4. Historical runtime identity remains unknown because the AWS hosts are deleted. This is not a reason to recover them; it is a documented limitation for any claim about the old runtime.
 
 **Gate decision:** CI and code-level tenant boundary tests are green. P0 remains OPEN for the above production-evidence and policy gates. P1 implementation has not started. The next safe engineering work is to ensure all migration/export/import paths enforce the quarantine default and that no tenant-facing route can surface `global` rows.
+
+
+## Latest verification checkpoint — 2026-12-25
+
+- Exact current P0 branch HEAD: `e06c80d06b039e0419f56034eeb494a6f0c65693`.
+- CI [51691064968](https://github.com/saifabedin/Ecm-ai/actions/runs/51691064968) completed SUCCESS on that exact HEAD. All jobs passed: test (75 passed, 0 failed, 0 skipped on the preceding code/test commit), lint, syntax, and frontend + Docker build.
+- The blank/whitespace tenant preflight gap was fixed in `backend/db/migrate-shared-memory.cjs`; regression coverage was added in `tests/legacy-schema-guard.test.cjs`. The source/test commit `842da17` has its own full green CI [51690769085](https://github.com/saifabedin/Ecm-ai/actions/runs/51690769085).
+- No P0 production-evidence blocker has been resolved by CI. P0 remains OPEN: the six memory rows have no trusted owner mapping and are quarantine-only; 31 global shared-memory rows remain excluded from tenant-private retrieval pending policy; retired AWS runtime mapping is unknown; no retained Neon snapshot or production-like clone is available for backup/restore and reconciliation proof.
+- No P1 implementation has started. No production DB mutation, snapshot/branch creation, deployment, or merge to `main` occurred.
