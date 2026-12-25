@@ -49,14 +49,17 @@ function hasApprovedPlatformGlobalProvenance(evidence) {
 }
 
 function classifyMemoryProvenance({ tenantId, evidence } = {}) {
-  if (!tenantId || SENTINEL_TENANT_IDS.has(String(tenantId).trim().toLowerCase())) {
+  if (tenantId === undefined || tenantId === null || String(tenantId).trim() === '') {
+    return { status: 'quarantined', reason: 'missing_or_global_tenant' };
+  }
+  if (SENTINEL_TENANT_IDS.has(String(tenantId).trim().toLowerCase())) {
+    if (String(tenantId).trim().toLowerCase() === 'global' && hasApprovedPlatformGlobalProvenance(evidence)) {
+      return { status: 'approved_platform_global' };
+    }
     return { status: 'quarantined', reason: 'missing_or_global_tenant' };
   }
   if (hasTrustedTenantOwnershipEvidence(evidence, tenantId)) {
     return { status: 'tenant_owned', tenantId: normalizeTenantId(tenantId) };
-  }
-  if (hasApprovedPlatformGlobalProvenance(evidence)) {
-    return { status: 'approved_platform_global' };
   }
   return { status: 'quarantined', reason: 'trusted_provenance_missing' };
 }
