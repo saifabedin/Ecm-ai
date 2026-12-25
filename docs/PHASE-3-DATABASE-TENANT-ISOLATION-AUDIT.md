@@ -555,3 +555,14 @@ Verification on exact source/test HEAD `842da17b4c441ee0049ba5aef85be66f8ad036a7
 - Latest code/documentation CI: [run 51700292013](https://github.com/saifabedin/Ecm-ai/actions/runs/51700292013), HEAD `0a9187166c265c7eb477a771c570a65f6036da98`, all jobs PASS.
 
 **P0 status:** still OPEN. This rehearsal confirms the schema-family mismatch and safe preflight boundaries, but does not complete a representative data migration, rollback/recovery rehearsal, ownership mapping for six memory rows, or a policy for the 31 global shared-memory rows. Do not start P1 until these P0 gates are satisfied.
+
+
+### Legacy memory ownership preflight — verified against Neon metadata (2026-12-25)
+
+- Read-only inspection of `public.memory` confirmed the legacy shape: integer/int4 `id`, text `tenant_id`, text `type`, jsonb `data`; no DDL or row contents were changed/read.
+- Aggregate-only ownership check returned 6 rows: 1 NULL/blank/sentinel tenant value, 5 concrete values with no matching `public.tenants.id`, and 0 matching tenant IDs. Therefore none of the six rows can currently be safely assigned to a tenant using the legacy tenant table as authority.
+- Added `hasLegacyMemoryOwnershipSchema` and a pre-DDL migration guard: an existing memory table must match expected types and every row must have a concrete tenant ID that resolves to `public.tenants.id`; otherwise migration stops before DDL. Added regression tests for valid/incompatible schema and unowned/orphaned memory rows.
+- First CI for the new regression test failed due to an invalid regex in the test assertion (not production migration code). Fixed the assertion; latest CI [run 51719442338](https://github.com/saifabedin/Ecm-ai/actions/runs/51719442338), HEAD `1506f081eb1c0cdd7c3d71faede82bd8bdf8ed78`: PASS — 79/79 tests, 0 skipped; lint, syntax, frontend build and Docker build PASS.
+- No tenant IDs were inferred, no row was backfilled/quarantined/deleted, and no production DDL/DML was executed.
+
+**P0 remains OPEN:** the six rows need trusted historical provenance or explicit quarantine approval; 31 global shared-memory records still need a policy/provenance decision; and a representative migration/recovery rehearsal remains blocked until ownership and canonical schema decisions are resolved.
