@@ -13,10 +13,12 @@ async function migrate() {
     return;
   }
 
+  const client = await pool.connect();
+  let transactionStarted = false;
   try {
     // These legacy tables reference integer users/tenants. Check the full
     // prerequisite shape before issuing any DDL to avoid partial schema damage.
-    const schema = await pool.query(`
+    const schema = await client.query(`
       SELECT table_name, column_name, data_type, udt_name FROM information_schema.columns
       WHERE table_schema = 'public' AND table_name IN ('users', 'tenants', 'memory')
     `);
@@ -77,6 +79,8 @@ async function migrate() {
     }
 
     console.log("🔄 Running database migration...");
+    await client.query("BEGIN");
+    transactionStarted = true;
 
     // Create agent_runs table
     await pool.query(`
@@ -204,10 +208,21 @@ async function migrate() {
       CREATE INDEX IF NOT EXISTS idx_campaigns_created ON campaigns(created_at DESC);
     `);
 
+    await client.query("COMMIT");
+    transactionStarted = false;
     console.log("✅ Migration completed successfully");
   } catch (err) {
+    if (transactionStarted) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (rollbackError) {
+        err.rollbackError = rollbackError;
+      }
+    }
     console.error("❌ Migration failed:", err.message);
     throw err;
+  } finally {
+    client.release();
   }
 }
 
