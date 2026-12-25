@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { isPostgresIntegerColumn, hasLegacyIntegerIdentitySchema, isTenantOwnershipValue, hasCompatibleSharedMemorySchema } = require('../backend/db/schema-guard.cjs');
+const { isPostgresIntegerColumn, hasLegacyIntegerIdentitySchema, isTenantOwnershipValue, hasCompatibleSharedMemorySchema, hasLegacyMemoryOwnershipSchema } = require('../backend/db/schema-guard.cjs');
 
 test('legacy migration schema guard accepts PostgreSQL integer columns', () => {
   assert.equal(isPostgresIntegerColumn({ data_type: 'integer', udt_name: 'int4' }), true);
@@ -106,4 +106,35 @@ test('shared-memory migration preflight rejects blank tenant IDs before DDL', ()
   );
   assert.match(migration, /BTRIM\(tenant_id::text\)\s*=\s*''/);
   assert.match(migration, /LOWER\(BTRIM\(tenant_id::text\)\)\s+IN\s*\('global',\s*'default'\)/);
+});
+
+
+test('legacy memory ownership guard accepts compatible tenant-owned memory schema', () => {
+  assert.equal(hasLegacyMemoryOwnershipSchema([
+    { column_name: 'id', data_type: 'integer', udt_name: 'int4' },
+    { column_name: 'tenant_id', data_type: 'text', udt_name: 'text' },
+    { column_name: 'type', data_type: 'text', udt_name: 'text' },
+    { column_name: 'data', data_type: 'jsonb', udt_name: 'jsonb' }
+  ]), true);
+});
+
+test('legacy memory ownership guard rejects missing or incompatible tenant identity columns', () => {
+  const valid = [
+    { column_name: 'id', data_type: 'integer', udt_name: 'int4' },
+    { column_name: 'tenant_id', data_type: 'text', udt_name: 'text' },
+    { column_name: 'type', data_type: 'text', udt_name: 'text' },
+    { column_name: 'data', data_type: 'jsonb', udt_name: 'jsonb' }
+  ];
+  assert.equal(hasLegacyMemoryOwnershipSchema(valid.filter(c => c.column_name !== 'tenant_id')), false);
+  assert.equal(hasLegacyMemoryOwnershipSchema(valid.map(c => c.column_name === 'tenant_id' ? { ...c, data_type: 'uuid', udt_name: 'uuid' } : c)), false);
+  assert.equal(hasLegacyMemoryOwnershipSchema(valid.map(c => c.column_name === 'id' ? { ...c, data_type: 'uuid', udt_name: 'uuid' } : c)), false);
+});
+
+test('legacy migration blocks existing memory rows without a matching tenant before DDL', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const migration = fs.readFileSync(path.join(__dirname, '../backend/db/migrate.cjs'), 'utf8');
+  assert.match(migration, /FROM memory m[\\s\\S]*?m\\.tenant_id IS NULL/);
+  assert.match(migration, /NOT EXISTS \\(\\s*SELECT 1 FROM tenants t/);
+  assert.match(migration, /Quarantine and reconcile ownership from trusted evidence before migration/);
 });
