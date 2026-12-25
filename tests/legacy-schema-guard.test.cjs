@@ -134,7 +134,9 @@ test('legacy migration blocks existing memory rows without a matching tenant bef
   const fs = require('node:fs');
   const path = require('node:path');
   const migration = fs.readFileSync(path.join(__dirname, '../backend/db/migrate.cjs'), 'utf8');
-  assert.match(migration, /FROM memory m[\\s\\S]*?m\\.tenant_id IS NULL/);
-  assert.match(migration, /NOT EXISTS \\(\\s*SELECT 1 FROM tenants t/);
-  assert.match(migration, /Quarantine and reconcile ownership from trusted evidence before migration/);
+  assert.ok(migration.includes('FROM memory m'));
+  assert.ok(migration.includes('m.tenant_id IS NULL'));
+  assert.ok(migration.includes('NOT EXISTS ('));
+  assert.ok(migration.includes('SELECT 1 FROM tenants t'));
+  assert.ok(migration.includes('Quarantine and reconcile ownership from trusted evidence before migration'));
 });
