@@ -12,10 +12,12 @@ async function migrateSharedMemory() {
     return;
   }
 
+  const client = await pool.connect();
+  let transactionStarted = false;
   try {
     // Existing global/default rows cannot be safely assigned to a tenant.
     // Abort before any DDL until an operator supplies an audited ownership backfill.
-    const existing = await pool.query(`
+    const existing = await client.query(`
       SELECT column_name, data_type, udt_name FROM information_schema.columns
       WHERE table_schema = 'public' AND table_name = 'shared_memory'
     `);
@@ -25,19 +27,21 @@ async function migrateSharedMemory() {
       if (!hasCompatibleSharedMemorySchema(existing.rows)) {
         throw new Error('Blocked shared-memory migration: existing shared_memory columns/types do not match the required UUID/text/JSONB/vector schema. Reconcile schema drift before migration.');
       }
-      const globalRows = await pool.query("SELECT COUNT(*)::int AS count FROM shared_memory WHERE tenant_id IS NULL OR BTRIM(tenant_id::text) = '' OR LOWER(BTRIM(tenant_id::text)) IN ('global', 'default')");
+      const globalRows = await client.query("SELECT COUNT(*)::int AS count FROM shared_memory WHERE tenant_id IS NULL OR BTRIM(tenant_id::text) = '' OR LOWER(BTRIM(tenant_id::text)) IN ('global', 'default')");
       if (globalRows.rows[0].count > 0) {
         throw new Error('Blocked shared-memory migration: existing rows have null, blank, global, or default tenant ownership. Backfill from trusted ownership evidence before continuing.');
       }
     }
 
     console.log("🔄 Running shared memory migration...");
+    await client.query("BEGIN");
+    transactionStarted = true;
 
     // Ensure pgvector extension
-    await pool.query(`CREATE EXTENSION IF NOT EXISTS vector;`);
+    await client.query(`CREATE EXTENSION IF NOT EXISTS vector;`);
 
     // Create shared_memory table
-    await pool.query(`
+    await client.query(`
       CREATE TABLE IF NOT EXISTS shared_memory (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         agent_id TEXT NOT NULL,
@@ -59,10 +63,10 @@ async function migrateSharedMemory() {
       );
     `);
 
-    await pool.query(`ALTER TABLE shared_memory ALTER COLUMN tenant_id DROP DEFAULT;`);
+    await client.query(`ALTER TABLE shared_memory ALTER COLUMN tenant_id DROP DEFAULT;`);
 
     // Create indexes
-    await pool.query(`
+    await client.query(`
       CREATE INDEX IF NOT EXISTS idx_shared_memory_agent ON shared_memory(agent_id);
       CREATE INDEX IF NOT EXISTS idx_shared_memory_type ON shared_memory(memory_type);
       CREATE INDEX IF NOT EXISTS idx_shared_memory_tenant ON shared_memory(tenant_id);
@@ -72,7 +76,7 @@ async function migrateSharedMemory() {
     `);
 
     // Create memory_conflicts table
-    await pool.query(`
+    await client.query(`
       CREATE TABLE IF NOT EXISTS memory_conflicts (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         memory_a_id UUID NOT NULL REFERENCES shared_memory(id) ON DELETE CASCADE,
@@ -86,14 +90,14 @@ async function migrateSharedMemory() {
       );
     `);
 
-    await pool.query(`
+    await client.query(`
       CREATE INDEX IF NOT EXISTS idx_conflicts_memory_a ON memory_conflicts(memory_a_id);
       CREATE INDEX IF NOT EXISTS idx_conflicts_memory_b ON memory_conflicts(memory_b_id);
       CREATE INDEX IF NOT EXISTS idx_conflicts_severity ON memory_conflicts(severity);
     `);
 
     // Create memory_references table (citation tracking)
-    await pool.query(`
+    await client.query(`
       CREATE TABLE IF NOT EXISTS memory_references (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         source_memory_id UUID NOT NULL REFERENCES shared_memory(id) ON DELETE CASCADE,
@@ -105,15 +109,26 @@ async function migrateSharedMemory() {
       );
     `);
 
-    await pool.query(`
+    await client.query(`
       CREATE INDEX IF NOT EXISTS idx_refs_source ON memory_references(source_memory_id);
       CREATE INDEX IF NOT EXISTS idx_refs_target ON memory_references(referenced_memory_id);
     `);
 
+    await client.query("COMMIT");
+    transactionStarted = false;
     console.log("✅ Shared memory migration completed");
   } catch (err) {
+    if (transactionStarted) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (rollbackError) {
+        err.rollbackError = rollbackError;
+      }
+    }
     console.error("❌ Shared memory migration failed:", err.message);
     throw err;
+  } finally {
+    client.release();
   }
 }
 
