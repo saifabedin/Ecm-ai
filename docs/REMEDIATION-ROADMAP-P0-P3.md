@@ -216,3 +216,10 @@ Latest exact branch HEAD: `e4c335e659c623660e05d98d5c9e9dca9ab02cbb`. GitHub Act
 - Implemented schema/type validation plus a pre-DDL orphan/sentinel tenant guard in `backend/db/migrate.cjs`; added regression tests. This is a fail-closed safeguard, not a backfill or ownership resolution.
 - Initial CI caught a malformed test regex; fixed. Latest CI [51719442338](https://github.com/saifabedin/Ecm-ai/actions/runs/51719442338) PASS: 79 tests, 0 failed/0 skipped; lint, syntax and builds PASS.
 - P0 remains OPEN pending trusted provenance or quarantine decision for the six rows, a policy for 31 global shared-memory rows, and representative migration/recovery proof. No production writes, deploy, or main merge.
+
+
+## Global shared-memory corpus review — P0 evidence (2026-12-25)
+
+- 31/31 records are tagged `global`; none has a concrete tenant. Aggregate types: research 16, decisions 6, architecture 3, automation_knowledge 3, customer_context 3. Five agents; 6 graph-linked records; 0 parent-linked records.
+- Since customer_context exists and row-level provenance is unavailable, do not treat the corpus as platform-global. Keep all 31 excluded from tenant-scoped serving pending row-level evidence and explicit policy. Do not assign by type/agent guess.
+- No database rows changed. P0 remains OPEN pending provenance/policy, six memory mappings, and migration/recovery rehearsal.
