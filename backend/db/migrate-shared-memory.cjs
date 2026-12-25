@@ -6,13 +6,13 @@ dotenv.config({ path: join(__dirname, '../.env') });
 const pool = require('./client.cjs');
 const { hasCompatibleSharedMemorySchema } = require('./schema-guard.cjs');
 
-async function migrateSharedMemory() {
-  if (!pool) {
+async function migrateSharedMemory(poolOverride = pool) {
+  if (!poolOverride) {
     console.log("⚠️ Database disabled - skipping shared memory migration");
     return;
   }
 
-  const client = await pool.connect();
+  const client = await poolOverride.connect();
   let transactionStarted = false;
   try {
     // Existing global/default rows cannot be safely assigned to a tenant.
