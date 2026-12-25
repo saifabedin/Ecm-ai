@@ -200,3 +200,11 @@ Latest exact branch HEAD: `e4c335e659c623660e05d98d5c9e9dca9ab02cbb`. GitHub Act
 - Exact CI HEAD `65fe73cbea952a835c2c18a4fe019f64fb07be02`: [run 51698847113](https://github.com/saifabedin/Ecm-ai/actions/runs/51698847113) PASS — 76/76 tests, 0 skipped; lint, syntax, frontend build, Docker build all PASS.
 - P0-A6 is closed at code/test level. P0 as a whole remains OPEN: production runtime mapping, six legacy memory ownership mappings, the 31 global shared-memory policy/provenance decision, and representative migration/recovery rehearsal are still not proven. Do not start P1 until all P0 PASS criteria are met.
 - All changes remain on `repair/phase-3-db-isolation`; no production DB writes, deployment, or `main` merge.
+
+
+## P0 progress — Neon disposable rehearsal (2026-12-25)
+
+- Created and discarded an isolated temporary Neon branch; no SQL writes or migration DDL were executed. Read-only schema/aggregate checks confirmed public integer tenant identity coexists with UUID brand identity and a separate UUID `ecm` schema.
+- The active UUID-brand migration and legacy integer-tenant migration are distinct schema families. The former must refuse on the current public identity shape; the latter's identity preflight is compatible, but ownership and shared-memory gates remain unresolved. Do not run either migration against production.
+- Counts remain: 6 unassigned legacy `memory` rows, 31 global `shared_memory` rows, 24 users / 28 tenants (8 linked owner IDs; no dangling owner IDs). No ownership assignments were inferred.
+- Latest documentation CI [51700292013](https://github.com/saifabedin/Ecm-ai/actions/runs/51700292013) PASS. P0 remains OPEN; P1 entry condition is not met.
