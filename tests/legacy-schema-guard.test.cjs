@@ -151,5 +151,5 @@ test('legacy migration uses one checked-out client and rolls back DDL failures',
   assert.ok(migration.includes('await client.query("COMMIT")'));
   assert.ok(migration.includes('await client.query("ROLLBACK")'));
   assert.ok(migration.includes('client.release()'));
-  assert.equal(/await pool\\.query\\(/.test(migration), false);
+  assert.equal(migration.includes('await pool.query('), false);
 });
