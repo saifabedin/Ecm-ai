@@ -566,3 +566,13 @@ Verification on exact source/test HEAD `842da17b4c441ee0049ba5aef85be66f8ad036a7
 - No tenant IDs were inferred, no row was backfilled/quarantined/deleted, and no production DDL/DML was executed.
 
 **P0 remains OPEN:** the six rows need trusted historical provenance or explicit quarantine approval; 31 global shared-memory records still need a policy/provenance decision; and a representative migration/recovery rehearsal remains blocked until ownership and canonical schema decisions are resolved.
+
+
+### Global shared-memory corpus review — aggregate-only evidence (2026-12-25)
+
+- Read-only aggregate query confirmed all 31 rows use `tenant_id='global'`; 0 have concrete tenant IDs, 0 are NULL, and 0 use `default`.
+- Memory-type distribution: research 16; decisions 6; architecture 3; automation_knowledge 3; customer_context 3. Five agent IDs are represented. 30 rows have tags and 6 have graph links; none have a parent edge.
+- Presence of `customer_context` means the corpus cannot safely be presumed platform-global. Other categories also lack trusted provenance showing whether each record is generic or customer-derived. Do not reassign any row based on its type or agent name.
+- Decision: treat the entire global corpus as quarantined from tenant-scoped serving until each row has trusted provenance and an explicit platform-global policy. Existing fail-closed tenant access guards remain; no DB row was changed, deleted, or backfilled. This is an application/data-governance decision recorded in the audit, not a database mutation.
+
+**P0 remains OPEN:** row-level provenance/classification and any approved quarantine/archive procedure remain outstanding, along with six legacy memory ownership resolution and recovery rehearsal.
