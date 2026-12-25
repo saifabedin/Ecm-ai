@@ -1,23 +1,22 @@
 const pool = require('./client.cjs');
 const { uuidv4 } = require('../utils/uuid.cjs');
 const { getEmbedding } = require('../ai/embeddings.cjs');
+const { requireTenantId } = require('../utils/tenantContext.cjs');
 const fs = require('fs');
 const path = require('path');
 
 const VAULT_ROOT = path.resolve(__dirname, '../../vault/ECM-Knowledge-Brain');
 
-function requireTenantId(tenantId) {
-  if (tenantId === undefined || tenantId === null || tenantId === '' ||
-      ['global', 'default'].includes(String(tenantId).toLowerCase())) {
-    throw new Error('A verified tenant identifier is required for memory access');
+function validateMemoryTenantId(tenantId) {
+  try {
+    return validateMemoryTenantId(tenantId);
+  } catch (error) {
+    throw new Error('A verified tenant identifier is required for memory access: ' + error.message);
   }
-  const value = String(tenantId);
-  if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error('Invalid tenant identifier for memory access');
-  return value;
 }
 
 function getVaultPath(brandId, type, id) {
-  const safeBrandId = requireTenantId(brandId);
+  const safeBrandId = validateMemoryTenantId(brandId);
   const folderMap = {
     'research': '11-Research',
     'content': '11-Research',
@@ -55,7 +54,7 @@ async function saveRun(_jobId, _input, _output) {
 }
 
 async function getMemory(tenantId, type) {
-  requireTenantId(tenantId);
+  validateMemoryTenantId(tenantId);
   if (!pool) {
     console.log("⚠️ getMemory skipped (DB disabled)");
     return null;
@@ -73,7 +72,7 @@ async function getMemory(tenantId, type) {
 }
 
 async function saveMemory(tenantId, type, data) {
-  requireTenantId(tenantId);
+  validateMemoryTenantId(tenantId);
   if (!pool) {
     console.log("⚠️ saveMemory skipped (DB disabled)");
     return;
