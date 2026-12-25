@@ -227,6 +227,7 @@ test('PostgreSQL integration: tenant A cannot read, search, reference, cite, con
     a1: 'a1000000-0000-4000-8000-000000000001',
     a2: 'a2000000-0000-4000-8000-000000000002',
     b1: 'b1000000-0000-4000-8000-000000000003',
+    global: 'g1000000-0000-4000-8000-000000000008',
     ownConflict: 'c1000000-0000-4000-8000-000000000004',
     crossConflict: 'c2000000-0000-4000-8000-000000000005',
   };
@@ -261,8 +262,9 @@ test('PostgreSQL integration: tenant A cannot read, search, reference, cite, con
       VALUES
         ($1, 'agent-a', 'Agent A', 'research', 'Alpha private note', '{"body":"alpha-only"}', 'tenant-a'),
         ($2, 'agent-a', 'Agent A', 'research', 'Alpha related note', '{"body":"alpha-related"}', 'tenant-a'),
-        ($3, 'agent-b', 'Agent B', 'research', 'Beta confidential note', '{"body":"beta-secret-marker"}', 'tenant-b')
-    `, [ids.a1, ids.a2, ids.b1]);
+        ($3, 'agent-b', 'Agent B', 'research', 'Beta confidential note', '{"body":"beta-secret-marker"}', 'tenant-b'),
+        ($4, 'agent-global', 'Global Agent', 'research', 'Global knowledge must stay quarantined', '{"body":"global-only-marker"}', 'global')
+    `, [ids.a1, ids.a2, ids.b1, ids.global]);
     await dbPool.query(`
       INSERT INTO memory_conflicts (id, memory_a_id, memory_b_id, conflict_type, severity)
       VALUES ($1, $2, $3, 'contradiction', 'high'), ($4, $2, $5, 'contradiction', 'critical')
@@ -274,14 +276,18 @@ test('PostgreSQL integration: tenant A cannot read, search, reference, cite, con
     `, [ids.a1, ids.a2, ids.b1]);
 
     assert.equal((await sharedMemory.readMemory(ids.b1, 'tenant-a')), null);
+    assert.equal((await sharedMemory.readMemory(ids.global, 'tenant-a')), null);
     assert.equal((await sharedMemory.readMemory(ids.b1, 'tenant-b')).tenant_id, 'tenant-b');
 
     const listed = await sharedMemory.listMemory({ tenantId: 'tenant-a' });
     assert.equal(listed.total, 2);
+    assert.ok(!listed.memories.some(row => row.id === ids.global));
     assert.ok(listed.memories.every(row => row.tenant_id === 'tenant-a'));
 
     const searched = await sharedMemory.searchMemory('confidential', { tenantId: 'tenant-a' });
     assert.equal(searched.length, 0);
+    const globalSearch = await sharedMemory.searchMemory('global-only-marker', { tenantId: 'tenant-a' });
+    assert.equal(globalSearch.length, 0);
     const ownSearch = await sharedMemory.searchMemory('Alpha', { tenantId: 'tenant-a' });
     assert.equal(ownSearch.length, 2);
     assert.ok(ownSearch.every(row => row.tenant_id === 'tenant-a'));
@@ -330,6 +336,7 @@ test('PostgreSQL integration: tenant A cannot read, search, reference, cite, con
 
     const stats = await sharedMemory.getStats('tenant-a');
     assert.equal(stats.totalMemories, 2);
+    assert.equal(stats.totalMemories, (await sharedMemory.listMemory({ tenantId: 'tenant-a' })).memories.length);
     assert.equal(stats.unresolvedConflicts, 1);
     assert.equal(stats.recentReferences, 1);
   } finally {
