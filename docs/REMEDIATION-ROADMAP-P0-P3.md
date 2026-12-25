@@ -192,3 +192,11 @@ Latest exact branch HEAD: `e4c335e659c623660e05d98d5c9e9dca9ab02cbb`. GitHub Act
 - The blank/whitespace tenant preflight gap was fixed in `backend/db/migrate-shared-memory.cjs`; regression coverage was added in `tests/legacy-schema-guard.test.cjs`. The source/test commit `842da17` has its own full green CI [51690769085](https://github.com/saifabedin/Ecm-ai/actions/runs/51690769085).
 - No P0 production-evidence blocker has been resolved by CI. P0 remains OPEN: the six memory rows have no trusted owner mapping and are quarantine-only; 31 global shared-memory rows remain excluded from tenant-private retrieval pending policy; retired AWS runtime mapping is unknown; no retained Neon snapshot or production-like clone is available for backup/restore and reconciliation proof.
 - No P1 implementation has started. No production DB mutation, snapshot/branch creation, deployment, or merge to `main` occurred.
+
+
+## P0 implementation progress update — 2026-12-25
+
+- Code-level P0-A6 shared-memory isolation verification is now covered by a disposable PostgreSQL integration test. It checks tenant-A versus tenant-B/global reads, lists/counts, keyword search, citations, parent ownership, reference creation/enumeration, relevance, conflict listing/resolution, and stats.
+- Exact CI HEAD `65fe73cbea952a835c2c18a4fe019f64fb07be02`: [run 51698847113](https://github.com/saifabedin/Ecm-ai/actions/runs/51698847113) PASS — 76/76 tests, 0 skipped; lint, syntax, frontend build, Docker build all PASS.
+- P0-A6 is closed at code/test level. P0 as a whole remains OPEN: production runtime mapping, six legacy memory ownership mappings, the 31 global shared-memory policy/provenance decision, and representative migration/recovery rehearsal are still not proven. Do not start P1 until all P0 PASS criteria are met.
+- All changes remain on `repair/phase-3-db-isolation`; no production DB writes, deployment, or `main` merge.
