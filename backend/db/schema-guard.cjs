@@ -46,10 +46,27 @@ function hasCompatibleSharedMemorySchema(rows) {
   });
 }
 
+
+function hasLegacyMemoryOwnershipSchema(rows) {
+  if (!Array.isArray(rows)) return false;
+  const columns = new Map(rows.map(column => [column.column_name, column]));
+  const id = columns.get('id');
+  const tenantId = columns.get('tenant_id');
+  const type = columns.get('type');
+  const data = columns.get('data');
+  return Boolean(
+    id && isPostgresIntegerColumn(id) &&
+    tenantId && tenantId.data_type === 'text' && tenantId.udt_name === 'text' &&
+    type && type.data_type === 'text' && type.udt_name === 'text' &&
+    data && data.data_type === 'jsonb' && data.udt_name === 'jsonb'
+  );
+}
+
 module.exports = {
   isPostgresIntegerColumn,
   hasLegacyIntegerIdentitySchema,
   isTenantOwnershipValue,
   hasCompatibleSharedMemorySchema,
+  hasLegacyMemoryOwnershipSchema,
 };
 
