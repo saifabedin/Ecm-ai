@@ -232,3 +232,10 @@ Latest exact branch HEAD: `e4c335e659c623660e05d98d5c9e9dca9ab02cbb`. GitHub Act
 - Implemented central fail-closed provenance policy, integrated tenant normalization into shared-memory access, added tests, and created `docs/data-governance/P0-MEMORY-PROVENANCE-REGISTER.md` with record IDs/metadata only and a one-row-at-a-time evidence workflow.
 - Tenant ownership requires source reference + verifier + timestamp. Platform-global requires non-customer classification + customer-data exclusion + source reference + timestamp + two distinct reviewers. Unverified records remain unavailable.
 - No production DB rows changed. P0 remains OPEN pending trusted historical evidence, row-level classification, and representative migration/recovery rehearsal.
+
+
+### Disposable migration rollback rehearsal — test coverage added (2026-12-25)
+
+- The shared-memory migration now accepts an injected pool for isolated testing without changing its production default.
+- Added `tests/shared-memory-migration-rollback.test.cjs`, which injects a deterministic DDL failure after BEGIN and verifies ROLLBACK occurs, COMMIT does not occur, and the client is released.
+- This is an application-level rollback orchestration test, not a full clone/restore or production migration rehearsal. A full disposable schema/database forward-and-rollback rehearsal remains an acceptance gate.
