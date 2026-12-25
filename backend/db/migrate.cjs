@@ -5,7 +5,7 @@ const { join } = require('path');
 dotenv.config({ path: join(__dirname, '../.env') });
 
 const pool = require('./client.cjs');
-const { hasLegacyIntegerIdentitySchema } = require('./schema-guard.cjs');
+const { hasLegacyIntegerIdentitySchema, hasLegacyMemoryOwnershipSchema } = require('./schema-guard.cjs');
 
 async function migrate() {
   if (!pool) {
@@ -18,7 +18,7 @@ async function migrate() {
     // prerequisite shape before issuing any DDL to avoid partial schema damage.
     const schema = await pool.query(`
       SELECT table_name, column_name, data_type, udt_name FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name IN ('users', 'tenants')
+      WHERE table_schema = 'public' AND table_name IN ('users', 'tenants', 'memory')
     `);
     const columns = new Map();
     for (const row of schema.rows) {
@@ -29,6 +29,29 @@ async function migrate() {
     const tenants = columns.get('tenants');
     if (!users || !users.has('id') || !users.has('tenant_id') || users.has('user_id') || users.has('brand_id') || !tenants || !tenants.has('id') || !hasLegacyIntegerIdentitySchema(schema.rows)) {
       throw new Error('Blocked legacy migration: expected PostgreSQL integer/int4 types for users.id, users.tenant_id, and tenants.id, with no UUID-brand identity columns. Inspect and reconcile the live schema before migrating.');
+    }
+
+    // Existing memory rows must resolve to a real integer tenant before any DDL.
+    // Never let legacy, unknown, blank, or sentinel tenant values survive into a migration.
+    const memoryColumns = schema.rows.filter(row => row.table_name === 'memory');
+    if (memoryColumns.length) {
+      if (!hasLegacyMemoryOwnershipSchema(memoryColumns)) {
+        throw new Error('Blocked legacy migration: existing memory table has an incompatible identity/ownership schema. Reconcile it before migration.');
+      }
+      const unownedMemory = await pool.query(`
+        SELECT COUNT(*)::int AS count
+        FROM memory m
+        WHERE m.tenant_id IS NULL
+          OR BTRIM(m.tenant_id::text) = ''
+          OR LOWER(BTRIM(m.tenant_id::text)) IN ('global', 'default')
+          OR NOT EXISTS (
+            SELECT 1 FROM tenants t
+            WHERE t.id::text = BTRIM(m.tenant_id::text)
+          )
+      `);
+      if (unownedMemory.rows[0].count > 0) {
+        throw new Error('Blocked legacy migration: memory contains tenant IDs without a matching public.tenants.id. Quarantine and reconcile ownership from trusted evidence before migration.');
+      }
     }
 
     const logsTenant = await pool.query(`
