@@ -25,7 +25,7 @@ async function migrateSharedMemory() {
       if (!hasCompatibleSharedMemorySchema(existing.rows)) {
         throw new Error('Blocked shared-memory migration: existing shared_memory columns/types do not match the required UUID/text/JSONB/vector schema. Reconcile schema drift before migration.');
       }
-      const globalRows = await pool.query("SELECT COUNT(*)::int AS count FROM shared_memory WHERE tenant_id IS NULL OR LOWER(BTRIM(tenant_id::text)) IN ('global', 'default')");
+      const globalRows = await pool.query("SELECT COUNT(*)::int AS count FROM shared_memory WHERE tenant_id IS NULL OR BTRIM(tenant_id::text) = '' OR LOWER(BTRIM(tenant_id::text)) IN ('global', 'default')");
       if (globalRows.rows[0].count > 0) {
         throw new Error('Blocked shared-memory migration: existing rows have null, blank, global, or default tenant ownership. Backfill from trusted ownership evidence before continuing.');
       }
