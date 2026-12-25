@@ -140,3 +140,16 @@ test('legacy migration blocks existing memory rows without a matching tenant bef
   assert.ok(migration.includes('SELECT 1 FROM tenants t'));
   assert.ok(migration.includes('Quarantine and reconcile ownership from trusted evidence before migration'));
 });
+
+
+test('legacy migration uses one checked-out client and rolls back DDL failures', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const migration = fs.readFileSync(path.join(__dirname, '../backend/db/migrate.cjs'), 'utf8');
+  assert.ok(migration.includes('const client = await pool.connect()'));
+  assert.ok(migration.includes('await client.query("BEGIN")'));
+  assert.ok(migration.includes('await client.query("COMMIT")'));
+  assert.ok(migration.includes('await client.query("ROLLBACK")'));
+  assert.ok(migration.includes('client.release()'));
+  assert.equal(/await pool\\.query\\(/.test(migration), false);
+});
