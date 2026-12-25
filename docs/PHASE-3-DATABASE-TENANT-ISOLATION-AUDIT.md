@@ -527,3 +527,10 @@ Latest branch CI at this review: [run 51688282063](https://github.com/saifabedin
 - The new read-only checks did not select memory keys, values, JSON payloads, agent run input/output bodies, emails, names, or raw tenant/brand identifiers.
 
 **Next P0 action:** preserve the six `public.memory` rows as unassigned/quarantined in any future migration plan; preserve all 31 `shared_memory` rows as global-only and keep them excluded from tenant-private endpoints pending an explicit policy; treat `agent_runs` JSON tenant values as corroborating leads only, not ownership authority. The retired AWS hosts are not required for code remediation, but their deletion means runtime config mapping must come from surviving deployment configuration or operator records.
+
+
+### Blank-tenant migration preflight hardening (2026-12-25)
+
+A follow-up code review found that `backend/db/migrate-shared-memory.cjs`'s existing-row preflight did not explicitly match blank/whitespace-only tenant IDs, although the failure message stated that it did. The predicate now includes `BTRIM(tenant_id::text) = ''` alongside NULL and case/whitespace-normalized `global`/`default` checks. `tests/legacy-schema-guard.test.cjs` includes a regression assertion for the blank and sentinel predicates.
+
+Verification on exact source/test HEAD `842da17b4c441ee0049ba5aef85be66f8ad036a7`: [CI run 51690769085](https://github.com/saifabedin/Ecm-ai/actions/runs/51690769085) PASS — 75 tests passed, zero failed, zero skipped; lint, syntax, frontend build and Docker build all passed. This guard fix is local code only; Neon production was not modified.
