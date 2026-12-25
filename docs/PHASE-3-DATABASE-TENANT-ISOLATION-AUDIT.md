@@ -576,3 +576,15 @@ Verification on exact source/test HEAD `842da17b4c441ee0049ba5aef85be66f8ad036a7
 - Decision: treat the entire global corpus as quarantined from tenant-scoped serving until each row has trusted provenance and an explicit platform-global policy. Existing fail-closed tenant access guards remain; no DB row was changed, deleted, or backfilled. This is an application/data-governance decision recorded in the audit, not a database mutation.
 
 **P0 remains OPEN:** row-level provenance/classification and any approved quarantine/archive procedure remain outstanding, along with six legacy memory ownership resolution and recovery rehearsal.
+
+
+### Evidence-backed memory provenance policy implemented (2026-12-25)
+
+- Rechecked all six legacy `public.memory` records using metadata-only queries. The tenant/brand tokens have zero matches across `public.tenants.id`, `public.users.id`, `public.users.tenant_id`, `public.brands.brand_id`, `public.ait_brands.brand_id`, `public.ait_agent_memory.brand_id`, `ecm.tenants.id`, and `public.auth_tenants.id`. Current mapping is 0/6; all six remain quarantined. No memory content was read or copied.
+- Rechecked the 31 `shared_memory` rows. All 31 have `tenant_id='global'`; none matches the checked tenant/brand registries. 3 are `customer_context`, 3 `architecture`, 3 `automation_knowledge`, 6 `decisions`, 16 `research`. Approved platform-global is 0/31; all 31 are quarantined pending content review and provenance.
+- Added `backend/db/memory-provenance.cjs`: exact-tenant visibility; tenant ownership requires source reference, verifier, timestamp; platform-global classification requires explicit non-customer classification, customer-data exclusion, source reference, timestamp, and two distinct approver identities. Missing/invalid evidence fails closed.
+- Integrated the central tenant validator into `backend/db/shared-memory.cjs`; added regression tests for sentinel rejection, cross-tenant visibility, evidence requirements, and two-person global approval.
+- Added the row-ID-only register and review workflow at `docs/data-governance/P0-MEMORY-PROVENANCE-REGISTER.md`. It includes no memory contents. No production row was changed, deleted, moved, backfilled, or served differently by a production migration.
+- Commits: `0d32c43`, `b870d64`, `bffeff6`, `cf6e0f6`, `531ea62`, `43f4251`.
+
+**P0 remains OPEN:** the evidence crosswalk did not establish any of the six legacy owners, and the 31 global records still need row-level review and approval. The implemented policy enforces quarantine; it does not fabricate ownership or mutate production data.
