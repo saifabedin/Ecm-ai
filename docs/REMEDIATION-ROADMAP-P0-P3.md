@@ -223,3 +223,12 @@ Latest exact branch HEAD: `e4c335e659c623660e05d98d5c9e9dca9ab02cbb`. GitHub Act
 - 31/31 records are tagged `global`; none has a concrete tenant. Aggregate types: research 16, decisions 6, architecture 3, automation_knowledge 3, customer_context 3. Five agents; 6 graph-linked records; 0 parent-linked records.
 - Since customer_context exists and row-level provenance is unavailable, do not treat the corpus as platform-global. Keep all 31 excluded from tenant-scoped serving pending row-level evidence and explicit policy. Do not assign by type/agent guess.
 - No database rows changed. P0 remains OPEN pending provenance/policy, six memory mappings, and migration/recovery rehearsal.
+
+
+## P0 execution — memory provenance implementation (2026-12-25)
+
+- Six legacy `public.memory` records: 0/6 mapped. Their stored tokens did not match the checked legacy integer, UUID, brand, or agent-memory registries. All six remain quarantined; no content read/backfill performed.
+- Thirty-one shared-memory rows: 31/31 global. Three are customer_context; therefore no global publication assumption is safe. Approved global: 0/31. All remain quarantined pending restricted row-level review.
+- Implemented central fail-closed provenance policy, integrated tenant normalization into shared-memory access, added tests, and created `docs/data-governance/P0-MEMORY-PROVENANCE-REGISTER.md` with record IDs/metadata only and a one-row-at-a-time evidence workflow.
+- Tenant ownership requires source reference + verifier + timestamp. Platform-global requires non-customer classification + customer-data exclusion + source reference + timestamp + two distinct reviewers. Unverified records remain unavailable.
+- No production DB rows changed. P0 remains OPEN pending trusted historical evidence, row-level classification, and representative migration/recovery rehearsal.
