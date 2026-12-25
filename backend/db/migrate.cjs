@@ -40,7 +40,7 @@ async function migrate() {
       if (!hasLegacyMemoryOwnershipSchema(memoryColumns)) {
         throw new Error('Blocked legacy migration: existing memory table has an incompatible identity/ownership schema. Reconcile it before migration.');
       }
-      const unownedMemory = await pool.query(`
+      const unownedMemory = await client.query(`
         SELECT COUNT(*)::int AS count
         FROM memory m
         WHERE m.tenant_id IS NULL
@@ -56,7 +56,7 @@ async function migrate() {
       }
     }
 
-    const logsTenant = await pool.query(`
+    const logsTenant = await client.query(`
       SELECT column_default
       FROM information_schema.columns
       WHERE table_schema = current_schema()
@@ -68,7 +68,7 @@ async function migrate() {
       throw new Error('Blocked legacy migration: logs.tenant_id has a fallback default. Reconcile log ownership and remove the default before migration.');
     }
     if (logsTenant.rows.length) {
-      const unownedLogs = await pool.query(`
+      const unownedLogs = await client.query(`
         SELECT COUNT(*)::int AS count
         FROM logs
         WHERE tenant_id IS NULL OR LOWER(tenant_id::text) IN ('global', 'default')
@@ -83,7 +83,7 @@ async function migrate() {
     transactionStarted = true;
 
     // Create agent_runs table
-    await pool.query(`
+    await client.query(`
       CREATE TABLE IF NOT EXISTS agent_runs (
         id SERIAL PRIMARY KEY,
         job_id TEXT NOT NULL,
@@ -94,7 +94,7 @@ async function migrate() {
     `);
 
     // Create memory table
-    await pool.query(`
+    await client.query(`
       CREATE TABLE IF NOT EXISTS memory (
         id SERIAL PRIMARY KEY,
         tenant_id TEXT NOT NULL,
@@ -105,9 +105,9 @@ async function migrate() {
       )
     `);
 
-    await pool.query(`CREATE EXTENSION IF NOT EXISTS vector;`);
+    await client.query(`CREATE EXTENSION IF NOT EXISTS vector;`);
 // Create logs table
-    await pool.query(`
+    await client.query(`
       CREATE TABLE IF NOT EXISTS logs (
         id SERIAL PRIMARY KEY,
         job_id TEXT NOT NULL,
@@ -122,7 +122,7 @@ async function migrate() {
     `);
 
     // Add tenant_id column if it doesn't exist (for existing tables)
-    await pool.query(`
+    await client.query(`
       DO $$
       BEGIN
         IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='logs' AND column_name='tenant_id') THEN
@@ -132,7 +132,7 @@ async function migrate() {
     `);
     
     // Create scheduled_posts table
-    await pool.query(`
+    await client.query(`
       CREATE TABLE IF NOT EXISTS scheduled_posts (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -150,7 +150,7 @@ async function migrate() {
     `);
     
     // Create content_drafts table
-    await pool.query(`
+    await client.query(`
       CREATE TABLE IF NOT EXISTS content_drafts (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -177,14 +177,14 @@ async function migrate() {
     `);
 
     // Create indexes for scheduled_posts
-    await pool.query(`
+    await client.query(`
       CREATE INDEX IF NOT EXISTS idx_scheduled_posts_user_date ON scheduled_posts(user_id, scheduled_date);
       CREATE INDEX IF NOT EXISTS idx_scheduled_posts_status ON scheduled_posts(status);
       CREATE INDEX IF NOT EXISTS idx_scheduled_posts_platform ON scheduled_posts(platform);
     `);
 
     // Create campaigns table
-    await pool.query(`
+    await client.query(`
       CREATE TABLE IF NOT EXISTS campaigns (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -202,7 +202,7 @@ async function migrate() {
     `);
 
     // Create indexes for campaigns
-    await pool.query(`
+    await client.query(`
       CREATE INDEX IF NOT EXISTS idx_campaigns_user_status ON campaigns(user_id, status);
       CREATE INDEX IF NOT EXISTS idx_campaigns_platform ON campaigns(platform);
       CREATE INDEX IF NOT EXISTS idx_campaigns_created ON campaigns(created_at DESC);
