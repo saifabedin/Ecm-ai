@@ -19,7 +19,7 @@ function secureSecretEquals(provided, expected) {
 }
 
 router.post('/engine-callback', callbackRateLimiter, async (req, res) => {
-  const configuredSecret = process.env.N8N_CALLBACK_SECRET;
+  const configuredSecret = process.env.ENGINE_CALLBACK_SECRET;
   if (typeof configuredSecret !== 'string' || configuredSecret.trim().length < 32) {
     return res.status(503).json({ error: 'CALLBACK_NOT_CONFIGURED' });
   }
@@ -80,20 +80,14 @@ router.post('/engine-callback', callbackRateLimiter, async (req, res) => {
       [job_id, brand_id]
     );
 
-    if (!existing.rows.length) {
-      return res.status(404).json({ error: 'JOB_NOT_FOUND' });
-    }
+    if (!existing.rows.length) return res.status(404).json({ error: 'JOB_NOT_FOUND' });
 
     const currentStatus = existing.rows[0].status;
     if (TERMINAL_STATUSES.has(status) && currentStatus === status) {
       return res.status(200).json({ accepted: true, idempotent: true, job_id, status });
     }
 
-    return res.status(409).json({
-      error: 'JOB_ALREADY_TERMINAL',
-      job_id,
-      status: currentStatus,
-    });
+    return res.status(409).json({ error: 'JOB_ALREADY_TERMINAL', job_id, status: currentStatus });
   } catch {
     return res.status(500).json({ error: 'CALLBACK_UPDATE_FAILED' });
   }
