@@ -3,9 +3,9 @@
 const { before, after, test } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const jwt = require('jsonwebtoken');
 const app = require('../src/app');
 const { pool } = require('../src/config/db');
-const { dispatchEngineJob } = require('../src/services/engineJobs');
 const { closeTestResources } = require('./helpers/close-resources.cjs');
 
 const CALLBACK_SECRET = 'end-to-end-callback-secret-at-least-32-chars';
@@ -19,10 +19,13 @@ before(async () => {
     N8N_BASE_URL: process.env.N8N_BASE_URL,
     N8N_WEBHOOK_BASE_URL: process.env.N8N_WEBHOOK_BASE_URL,
     N8N_CALLBACK_SECRET: process.env.N8N_CALLBACK_SECRET,
+    JWT_SECRET: process.env.JWT_SECRET,
+    JWT_SECRET: process.env.JWT_SECRET,
   };
 
   process.env.N8N_WEBHOOK_BASE_URL = '';
   process.env.N8N_CALLBACK_SECRET = CALLBACK_SECRET;
+  process.env.JWT_SECRET = 'ci-jwt-secret-for-engine-lifecycle-test';
 
   apiServer = app.listen(0);
   await new Promise((resolve, reject) => {
@@ -118,13 +121,25 @@ test('engine dispatch persists first and completes through authenticated callbac
   );
   const brandId = brandResult.rows[0].brand_id;
 
-  const dispatched = await dispatchEngineJob({
-    slug: 'brand-knowledge',
-    brand_id: brandId,
-    payload: { input: { prompt: 'CI-only test' } },
-    initiated_by: 'ci-test',
+  const userId = require('node:crypto').randomUUID();
+  const token = jwt.sign(
+    { user_id: userId, brand_id: brandId, role: 'admin' },
+    process.env.JWT_SECRET,
+    { algorithm: 'HS256', expiresIn: '5m' }
+  );
+  const response = await fetch(`${apiBaseUrl}/api/engines/brand-knowledge/run`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-brand-id': brandId,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ input: { prompt: 'CI-only test' } }),
   });
+  const dispatched = await response.json();
 
+  assert.equal(response.status, 202);
+  assert.equal(dispatched.success, true);
   assert.equal(dispatched.status, 'queued');
   assert.match(dispatched.job_id, /^[0-9a-f-]{36}$/i);
 
