@@ -67,9 +67,11 @@ jobs:
       - run: npm ci
       - run: npm run migrate
       - run: npm run migrate:shared-memory
+      - run: npm run db:verify-schema
       # Re-run both migration families to verify ledger-backed idempotency.
       - run: npm run migrate
       - run: npm run migrate:shared-memory
+      - run: npm run db:verify-schema
       - run: node --test --test-timeout=30000 'tests/**/*.test.cjs' 'src/**/*.test.js'
 
   build:
