@@ -1,0 +1,72 @@
+'use strict';
+
+const { Pool } = require('pg');
+
+function parseConnectionHost(connectionString) {
+  try {
+    return new URL(connectionString).hostname;
+  } catch {
+    throw new Error('Database connection URL is invalid');
+  }
+}
+
+function isLocalHost(hostname) {
+  return ['localhost', '127.0.0.1', '::1'].includes(hostname);
+}
+
+/**
+ * One PostgreSQL connection contract for API, worker, migrations and local seed.
+ *
+ * Runtime services use DATABASE_URL (pooler/runtime endpoint).
+ * Schema migrations prefer NEON_DATABASE_URL (direct endpoint); CI may use
+ * DATABASE_URL only when NODE_ENV=test and the host is loopback.
+ */
+function resolveDatabaseConfig({
+  purpose = 'runtime',
+  env = process.env,
+  overrides = {},
+} = {}) {
+  if (!['runtime', 'migration', 'seed'].includes(purpose)) {
+    throw new Error(`Unsupported database connection purpose: ${purpose}`);
+  }
+
+  const connectionString = purpose === 'migration' || purpose === 'seed'
+    ? (env.NEON_DATABASE_URL || (env.NODE_ENV === 'test' ? env.DATABASE_URL : null))
+    : env.DATABASE_URL;
+
+  if (!connectionString) {
+    const required = purpose === 'runtime' ? 'DATABASE_URL' : 'NEON_DATABASE_URL';
+    throw new Error(`Missing ${required} for database ${purpose}`);
+  }
+
+  const hostname = parseConnectionHost(connectionString);
+  const local = isLocalHost(hostname);
+
+  if (env.DB_SSL === 'false' && !local && env.NODE_ENV !== 'test') {
+    throw new Error('DB_SSL=false is only allowed for loopback databases or NODE_ENV=test');
+  }
+
+  const ssl = env.DB_SSL === 'false' || (local && env.DB_SSL !== 'true')
+    ? false
+    : { rejectUnauthorized: true };
+
+  return {
+    connectionString,
+    ssl,
+    max: overrides.max ?? (purpose === 'migration' || purpose === 'seed' ? 1 : 5),
+    idleTimeoutMillis: overrides.idleTimeoutMillis ?? 10000,
+    connectionTimeoutMillis: overrides.connectionTimeoutMillis ?? (purpose === 'runtime' ? 5000 : 10000),
+    ...overrides,
+  };
+}
+
+function createDatabasePool(options = {}) {
+  const { purpose = 'runtime', env = process.env, overrides = {} } = options;
+  return new Pool(resolveDatabaseConfig({ purpose, env, overrides }));
+}
+
+module.exports = {
+  createDatabasePool,
+  resolveDatabaseConfig,
+  isLocalHost,
+};
