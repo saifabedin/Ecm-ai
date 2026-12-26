@@ -106,7 +106,7 @@ async function handlePlan(brand_id, args, user) {
 async function handleDeploy(brand_id, args, user) {
   if (!args.engine_id) throw new Error('/deploy requires args.engine_id');
 
-  const { job_id, webhook_url } = await dispatchEngineJob({
+  const { job_id } = await dispatchEngineJob({
     slug: args.engine_id,
     brand_id,
     payload: { input: args.input || {}, mode: 'deploy' },
@@ -118,7 +118,6 @@ async function handleDeploy(brand_id, args, user) {
     brand_id,
     engine_id:   args.engine_id,
     job_id,
-    webhook_url,
     status:      'queued',
     note:        `Engine "${args.engine_id}" triggered. Poll /api/engines/${args.engine_id}/status/${job_id} for result.`
   };
