@@ -297,7 +297,7 @@ async function migrate() {
     await assertExistingConstraintContract(client);
     const result = await runMigrationRegistry(client, [
       { family: 'uuid-brand', version: 1, name: 'uuid-brand-baseline', steps },
-      { family: 'oauth-integrations', version: 1, name: 'tenant-scoped-oauth-integrations', steps: oauthIntegrationSteps },
+      { family: 'z-oauth-integrations', version: 1, name: 'tenant-scoped-oauth-integrations', steps: oauthIntegrationSteps },
     ], (step) => {
       process.stdout.write(`  ⏳  ${step.name} ... `);
     });
