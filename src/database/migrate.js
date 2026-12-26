@@ -11,7 +11,6 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env'
 
 const { createDatabasePool } = require('../../backend/db/postgres.cjs');
 
-const pool = createDatabasePool({ purpose: 'migration' });
 
 // ─── Migration Steps ──────────────────────────────────────────────────────────
 // Executed in order inside a single transaction. All idempotent (IF NOT EXISTS).
@@ -284,6 +283,7 @@ async function runMigrationSteps(client, migrationSteps, onStep = () => {}) {
 }
 
 async function migrate() {
+  const pool = createDatabasePool({ purpose: 'migration' });
   const client = await pool.connect();
   console.log('[migrate] Connected to Neon (direct). Running migrations...\n');
 
