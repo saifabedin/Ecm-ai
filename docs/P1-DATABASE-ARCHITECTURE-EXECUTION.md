@@ -134,3 +134,8 @@ The latest exact-head CI is the acceptance gate for this batch. P1 is not marked
 7. Perform live schema-contract verification only after an isolated test target is available or the operator explicitly approves waking the production compute and any associated usage.
 
 **Current decision:** P1 code changes and exact-head CI are green, but P1 is not signed off. Production runtime mapping, pooler configuration, isolation/recovery evidence, and branch protection remain open. No production database writes, migrations, deployments, or infrastructure changes were performed.
+
+
+## Project scope correction (2026-12-26)
+
+The project owner confirmed ECM-AI has never been deployed and is not currently hosted; deployment is explicitly out of scope for the current development phase. The Neon branch named `production` referenced in the read-only inspection is a database branch label only, not proof of an application deployment or a live runtime connection. Hosting discovery, runtime endpoint mapping, and production readiness must not block repository-only development work. The schema mismatch remains relevant only as a warning against running migrations against that separately configured Neon database until the intended schema family is decided. All development verification must use GitHub Actions disposable PostgreSQL/Redis services or another explicitly isolated local test environment. Dairybuy infrastructure and credentials are strictly out of scope and must never be reused.
