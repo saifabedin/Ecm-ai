@@ -211,6 +211,7 @@ async function inspectAccessToken(config, accessToken) {
     }
     return {
       providerUserId: String(data.user_id),
+      tokenType: typeof data.type === 'string' ? data.type.toUpperCase() : 'USER',
       scopes,
       expiresAt: Number(data.expires_at) > 0 ? new Date(Number(data.expires_at) * 1000) : null,
     };
