@@ -9,7 +9,7 @@
  */
 
 const { v4: uuidv4 } = require('uuid');
-const { triggerWorkflow } = require('../utils/n8n');
+const { dispatchEngineJob } = require('../services/engineJobs');
 const { query } = require('../config/db');
 const logger = require('../utils/logger');
 
@@ -95,9 +95,11 @@ async function run({ brand_id, goal, context = {}, user_id }) {
 
   // Trigger orchestrator-brain with the full plan
   try {
-    const { job_id } = await triggerWorkflow('orchestrator-brain', brand_id, {
-      plan,
-      mode: 'execute_plan'
+    const { job_id } = await dispatchEngineJob({
+      slug: 'orchestrator-brain',
+      brand_id,
+      payload: { plan, mode: 'execute_plan' },
+      initiated_by: user_id,
     });
     plan.orchestrator_job_id = job_id;
     plan.status = 'dispatched';
