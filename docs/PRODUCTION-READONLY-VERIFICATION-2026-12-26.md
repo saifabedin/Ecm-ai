@@ -176,7 +176,7 @@ The live smoke workflow was run from a temporary feature branch and was not merg
 - The existing unrelated n8n Render service was not touched or reused.
 - Legacy BullMQ worker remains disabled (`ECM_ENABLE_LEGACY_BULLMQ_WORKER=false)); it still uses the old tenant-ID schema and is not safe to enable against the UUID-brand database.
 - MCP endpoint remains a fail-closed placeholder with no real MCP protocol tools; it is not a production-ready tool server.
-- No custom domain is configured in Render. The tested URLs are the Render subdomains. `FRONTEND_URL` still references `https://editorschoicemedia.in`; confirm domain intent/DNS before relying on generated email or onboarding links.
+- No custom domain is configured in Render. The tested URLs are the Render subdomains. `FRONTEND_URL` still references `https://editorschoicemedia.in` and is used by the CORS allowlist; confirm domain intent/DNS before changing that origin.
 - Render Free services sleep after idle periods and have no uptime guarantee.
 - Render's service metadata has auto-deploy enabled, but GitHub merges did not trigger deployments in this run. The API and dashboard were manually deployed and verified. The GitHub-to-Render auto-deploy webhook/integration remains to be investigated.
 
