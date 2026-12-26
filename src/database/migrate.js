@@ -10,6 +10,7 @@
 require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env') });
 
 const { createDatabasePool } = require('../../backend/db/postgres.cjs');
+const { runMigrationRegistry } = require('../../backend/db/migration-registry.cjs');
 
 
 // ─── Migration Steps ──────────────────────────────────────────────────────────
@@ -290,10 +291,12 @@ async function migrate() {
   try {
     // Validate existing identity tables before any DDL.
     await assertCompatibleSchema(client);
-    await runMigrationSteps(client, steps, (step) => {
+    const result = await runMigrationRegistry(client, [
+      { version: 1, name: 'uuid-brand-baseline', steps },
+    ], (step) => {
       process.stdout.write(`  ⏳  ${step.name} ... `);
     });
-    console.log(`\n[migrate] ✅  ${steps.length} steps completed successfully.`);
+    console.log(`\n[migrate] ✅  Applied: ${result.applied.length}; already current: ${result.skipped.length}.`);
   } catch (err) {
     console.error('\n[migrate] ❌  Migration failed — transaction rolled back when begun.');
     console.error(`           Step: ${err.hint || ''}`);
@@ -307,4 +310,4 @@ async function migrate() {
 
 if (require.main === module) migrate();
 
-module.exports = { migrate, assertCompatibleSchema, runMigrationSteps };
+module.exports = { migrate, assertCompatibleSchema, runMigrationSteps, runMigrationRegistry };
