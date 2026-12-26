@@ -53,6 +53,11 @@ test('migration registry validates contiguous, unique, named versions', () => {
   assert.throws(() => validateMigrationList([{ ...baseline, steps: [] }]), /named SQL steps/);
 });
 
+test('separate schema families may each start at version one', () => {
+  const shared = { ...baseline, family: 'shared-memory', name: 'shared-memory-baseline' };
+  assert.deepEqual(validateMigrationList([shared, baseline]).map(item => item.family), ['shared-memory', 'uuid-brand']);
+});
+
 test('migration checksum is deterministic and changes when SQL changes', () => {
   assert.equal(migrationChecksum(baseline), migrationChecksum({ ...baseline, steps: [...baseline.steps] }));
   assert.notEqual(migrationChecksum(baseline), migrationChecksum({
