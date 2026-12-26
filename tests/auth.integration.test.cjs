@@ -287,4 +287,6 @@ test('existing raw bcrypt password hashes remain verifiable', async () => {
     method: 'POST', body: { email, password }
   });
   assert.equal(login.status, 200);
+  const upgraded = await pool.query('SELECT password_hash FROM users WHERE email = $1', [email]);
+  assert.ok(upgraded.rows[0].password_hash.startsWith('bcrypt-sha256:$2'));
 });
