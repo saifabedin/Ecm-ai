@@ -16,7 +16,8 @@ function validSnapshot() {
     }
   }
   const constraints = REQUIRED_CONSTRAINTS.map(item => ({
-    ...item,
+    table_name: item.table,
+    constraint_name: item.name,
     definition: 'PRIMARY KEY (id)',
   }));
   for (const item of REQUIRED_DEFINITIONS) {
