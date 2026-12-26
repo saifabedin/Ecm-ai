@@ -140,6 +140,8 @@ function buildMetaAuthorizationUrl(config, state) {
   url.searchParams.set('client_id', config.appId);
   url.searchParams.set('redirect_uri', config.redirectUri);
   url.searchParams.set('response_type', 'code');
+  // Login for Business configurations otherwise fall back to their default response type.
+  url.searchParams.set('override_default_response_type', 'true');
   url.searchParams.set('config_id', config.loginConfigId);
   url.searchParams.set('state', state);
   return url.toString();
