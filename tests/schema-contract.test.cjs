@@ -6,6 +6,7 @@ const {
   REQUIRED_CONSTRAINTS,
   REQUIRED_DEFINITIONS,
   validateSchemaSnapshot,
+  assertExistingColumnTypes,
 } = require('../backend/db/schema-contract.cjs');
 
 function validSnapshot() {
@@ -57,4 +58,27 @@ test('schema contract detects missing indexes, foreign keys and global/default t
   assert.ok(errors.some(error => error.includes('Missing required index idx_shared_memory_tenant')));
   assert.ok(errors.some(error => error.includes('Missing required constraint definition on memory_references')));
   assert.ok(errors.some(error => error.includes('does not reject both global and default')));
+});
+
+
+test('pre-DDL drift preflight rejects incompatible existing PostgreSQL column types', async () => {
+  const client = {
+    async query() {
+      return { rows: [
+        { table_name: 'brands', column_name: 'brand_id', data_type: 'text', udt_name: 'text', is_nullable: 'NO' },
+      ] };
+    },
+  };
+  await assert.rejects(assertExistingColumnTypes(client), /preflight failed before DDL/);
+});
+
+test('pre-DDL drift preflight allows absent tables and additive columns for migrations to create', async () => {
+  const client = {
+    async query() {
+      return { rows: [
+        { table_name: 'brands', column_name: 'brand_id', data_type: 'uuid', udt_name: 'uuid', is_nullable: 'NO' },
+      ] };
+    },
+  };
+  await assert.doesNotReject(assertExistingColumnTypes(client));
 });
