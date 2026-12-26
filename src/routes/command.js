@@ -148,7 +148,7 @@ async function handleTest(brand_id, args) {
     brand_id,
     summary,
     engines,
-    passed:   summary.error === 0
+    passed:   summary.error === 0 && summary.unconfigured === 0 && summary.unverified === 0
   };
 }
 
