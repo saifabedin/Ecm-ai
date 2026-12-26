@@ -100,8 +100,8 @@ async function triggerWorkflow(slug, brand_id, payload = {}, options = {}) {
 }
 
 /**
- * Ping a single engine's webhook to check reachability.
- * Sends a lightweight test payload; expects HTTP 2xx.
+ * Report whether an engine can be safely verified without invoking its workflow.
+ * No execution webhook is called; a dedicated read-only health endpoint is required.
  *
  * @returns {{ slug, status: 'ok'|'error', latency_ms, error? }}
  */
