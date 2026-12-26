@@ -141,9 +141,16 @@ router.get('/meta/callback', async (req, res) => {
       return redirectFrontend(res, config, 'error', 'authorization_cancelled');
     }
 
-    const shortToken = await exchangeAuthorizationCode(config, req.query.code);
-    const longToken = await exchangeLongLivedToken(config, shortToken.access_token);
-    const tokenInfo = await inspectAccessToken(config, longToken.access_token);
+    const codeToken = await exchangeAuthorizationCode(config, req.query.code);
+    const initialTokenInfo = await inspectAccessToken(config, codeToken.access_token);
+    // Login for Business may be configured to return a system-user token. Such
+    // tokens are already business-scoped and are not exchanged as user tokens.
+    const longToken = initialTokenInfo.tokenType === 'SYSTEM_USER'
+      ? codeToken
+      : await exchangeLongLivedToken(config, codeToken.access_token);
+    const tokenInfo = initialTokenInfo.tokenType === 'SYSTEM_USER'
+      ? initialTokenInfo
+      : await inspectAccessToken(config, longToken.access_token);
     const profile = await getMetaProfile(config, longToken.access_token);
     if (profile.id !== tokenInfo.providerUserId) throw new Error('Meta identity verification failed');
 
