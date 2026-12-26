@@ -239,3 +239,18 @@ Latest exact branch HEAD: `e4c335e659c623660e05d98d5c9e9dca9ab02cbb`. GitHub Act
 - The shared-memory migration now accepts an injected pool for isolated testing without changing its production default.
 - Added `tests/shared-memory-migration-rollback.test.cjs`, which injects a deterministic DDL failure after BEGIN and verifies ROLLBACK occurs, COMMIT does not occur, and the client is released.
 - This is an application-level rollback orchestration test, not a full clone/restore or production migration rehearsal. A full disposable schema/database forward-and-rollback rehearsal remains an acceptance gate.
+
+
+## Superseding P0 memory cleanup decision — 2026-12-26
+
+The prior 2026-12-25 quarantine-only notes below are historical and are superseded by this evidence-backed cleanup:
+
+- Restricted row-level inspection identified all 6 `public.memory` rows as synthetic test/default-brand data and all 31 `public.shared_memory` rows as synthetic multi-agent validation/debug/collaboration data. No trusted customer ownership or platform-global provenance existed.
+- Deleted all 6 legacy memory rows and all 31 shared-memory rows from Neon primary/default `production` branch `br-rough-lab-a9d5g250`; the transaction returned all 37 IDs.
+- Post-delete verification: `public.memory=0`, `public.shared_memory=0`.
+- Applied and verified `NOT NULL`, no-default, and blank/global/default rejection constraints on both tables.
+- Updated both legacy and shared-memory migration code to reproduce those tenant constraints on future installs/upgrades.
+- These were test/demo records, not mapped customer records. No records were reassigned. Future writes require a verified concrete tenant ID.
+- Latest CI run 51758438478 passed lint, syntax, PostgreSQL-backed tests, frontend build, and Docker build before the latest migration hardening commits; rerun CI after those commits.
+
+**P0 remains OPEN** for runtime-to-Neon target/search_path verification, disposable migration/recovery rehearsal, and final tenant-sensitive route review. The 37-row cleanup/provenance blocker is resolved by deletion.
