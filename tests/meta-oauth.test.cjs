@@ -1,0 +1,135 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const {
+  META_COOKIE_NAME,
+  META_REQUIRED_SCOPES,
+  getMetaConfig,
+  createOAuthState,
+  hashOAuthState,
+  safeStringEqual,
+  readCookie,
+  encryptAccessToken,
+  decryptAccessToken,
+  createAppSecretProof,
+  buildMetaAuthorizationUrl,
+  normalizeMetaAccount,
+  buildFrontendResultUrl,
+} = require('../src/services/metaOAuth');
+
+const key = crypto.randomBytes(32);
+
+test('OAuth state is high entropy, URL-safe and stored only as a SHA-256 digest', () => {
+  const first = createOAuthState();
+  const second = createOAuthState();
+  assert.equal(first.state.length, 43);
+  assert.match(first.state, /^[A-Za-z0-9_-]+$/);
+  assert.equal(first.stateHash, hashOAuthState(first.state));
+  assert.notEqual(first.stateHash, first.state);
+  assert.notEqual(first.state, second.state);
+  assert.throws(() => hashOAuthState('short'), /Invalid OAuth state/);
+});
+
+test('OAuth state and browser cookie comparison is timing-safe and exact', () => {
+  assert.equal(safeStringEqual('same-value', 'same-value'), true);
+  assert.equal(safeStringEqual('same-value', 'other-value'), false);
+  assert.equal(safeStringEqual('short', 'longer'), false);
+  assert.equal(safeStringEqual(null, 'value'), false);
+  const state = 'opaque+state/value=';
+  const cookie = `other=x; ${META_COOKIE_NAME}=${encodeURIComponent(state)}; last=y`;
+  assert.equal(readCookie(cookie, META_COOKIE_NAME), state);
+  assert.equal(readCookie('other=x', META_COOKIE_NAME), null);
+  assert.equal(readCookie(undefined, META_COOKIE_NAME), null);
+});
+
+test('AES-256-GCM token encryption uses unique IVs and authenticates ciphertext', () => {
+  const first = encryptAccessToken('meta-access-token-secret', key);
+  const second = encryptAccessToken('meta-access-token-secret', key);
+  assert.equal(decryptAccessToken(first, key), 'meta-access-token-secret');
+  assert.notDeepEqual(first.iv, second.iv);
+  assert.notEqual(first.ciphertext.toString('hex'), 'meta-access-token-secret');
+  const tampered = { ...first, ciphertext: Buffer.from(first.ciphertext) };
+  tampered.ciphertext[0] ^= 1;
+  assert.throws(() => decryptAccessToken(tampered, key));
+  assert.throws(() => encryptAccessToken('token', Buffer.alloc(16)), /32-byte/);
+  assert.throws(() => decryptAccessToken(first, Buffer.alloc(16)), /32-byte/);
+});
+
+test('Meta OAuth configuration fails closed unless explicitly enabled and complete', () => {
+  assert.deepEqual(getMetaConfig({ META_OAUTH_ENABLED: 'false' }), { enabled: false, version: 'v27.0' });
+  const complete = {
+    META_OAUTH_ENABLED: 'true',
+    META_APP_ID: '123456789',
+    META_APP_SECRET: 'server-secret',
+    META_LOGIN_CONFIG_ID: 'config-123',
+    META_OAUTH_REDIRECT_URI: 'https://api.example.test/api/integrations/meta/callback',
+    OAUTH_FRONTEND_URL: 'https://app.example.test',
+    OAUTH_TOKEN_ENCRYPTION_KEY: key.toString('hex'),
+    META_GRAPH_API_VERSION: 'v27.0',
+    NODE_ENV: 'production',
+  };
+  const config = getMetaConfig(complete);
+  assert.equal(config.enabled, true);
+  assert.equal(config.encryptionKey.length, 32);
+  assert.equal(config.appSecret, 'server-secret');
+  assert.throws(() => getMetaConfig({ ...complete, OAUTH_TOKEN_ENCRYPTION_KEY: 'bad' }), /configuration is missing/);
+  assert.throws(() => getMetaConfig({ ...complete, META_OAUTH_REDIRECT_URI: 'http://api.example.test/callback' }), /HTTPS/);
+  assert.throws(() => getMetaConfig({ ...complete, META_GRAPH_API_VERSION: 'latest' }), /v27.0/);
+});
+
+test('Meta Login for Business URL uses authorization code, config ID and opaque state only', () => {
+  const config = {
+    enabled: true,
+    version: 'v27.0',
+    appId: '123456789',
+    appSecret: 'never-in-url',
+    loginConfigId: 'business-login-config',
+    redirectUri: 'https://api.example.test/api/integrations/meta/callback',
+  };
+  const url = new URL(buildMetaAuthorizationUrl(config, 'opaque-state-value'));
+  assert.equal(url.origin, 'https://www.facebook.com');
+  assert.equal(url.pathname, '/v27.0/dialog/oauth');
+  assert.equal(url.searchParams.get('client_id'), config.appId);
+  assert.equal(url.searchParams.get('config_id'), config.loginConfigId);
+  assert.equal(url.searchParams.get('redirect_uri'), config.redirectUri);
+  assert.equal(url.searchParams.get('response_type'), 'code');
+  assert.equal(url.searchParams.get('state'), 'opaque-state-value');
+  assert.equal(url.toString().includes(config.appSecret), false);
+});
+
+test('Meta Graph requests use appsecret_proof HMAC-SHA256', () => {
+  const expected = crypto.createHmac('sha256', 'app-secret').update('access-token').digest('hex');
+  assert.equal(createAppSecretProof('access-token', 'app-secret'), expected);
+});
+
+test('Meta account normalization keeps bounded fields and does not retain access tokens', () => {
+  const result = normalizeMetaAccount({
+    id: 'act_123456',
+    name: 'Test Ad Account',
+    account_status: 1,
+    currency: 'INR',
+    timezone_name: 'Asia/Kolkata',
+    business: { id: 'biz_1', name: 'Test Business' },
+    access_token: 'must-not-be-stored',
+  });
+  assert.deepEqual(result, {
+    providerAssetId: 'act_123456',
+    assetType: 'ad_account',
+    name: 'Test Ad Account',
+    currency: 'INR',
+    timezoneName: 'Asia/Kolkata',
+    providerStatus: 1,
+    metadata: { business_id: 'biz_1', business_name: 'Test Business' },
+  });
+  assert.equal(JSON.stringify(result).includes('must-not-be-stored'), false);
+  assert.deepEqual(META_REQUIRED_SCOPES, ['ads_read', 'business_management']);
+});
+
+test('OAuth callback returns to the SPA hash route with encoded result parameters', () => {
+  const url = new URL(buildFrontendResultUrl({ frontendUrl: 'https://app.example.test' }, 'error', 'invalid_state'));
+  assert.equal(url.origin, 'https://app.example.test');
+  assert.equal(url.pathname, '/');
+  assert.equal(url.hash, '#/connections?meta=error&reason=invalid_state');
+});
