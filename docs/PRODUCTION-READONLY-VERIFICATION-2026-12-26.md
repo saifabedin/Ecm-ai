@@ -1,4 +1,7 @@
-# ECM-AI production read-only verification — 2026-12-26
+# ECM-AI database schema inspection — 2026-12-26
+
+> **Scope clarification from the project owner:** ECM-AI has never been deployed and is not currently hosted. No deployment is planned at this stage. The Neon branch named `production` is only a database branch label; it is not evidence of a deployed ECM-AI service or a verified runtime connection. This document records a read-only inspection of that separately configured Neon project, not a live application production audit. Do not use Dairybuy hosting, VPS, GitHub, credentials, databases, or other infrastructure for ECM-AI.
+
 
 **Repository:** `saifabedin/Ecm-ai`  
 **Branch reviewed:** `repair/phase-1-db-architecture`  
@@ -10,9 +13,9 @@
 
 **Do not merge P1 or run any migration against the current Neon production branch yet.** The live schema is not the schema assumed by the active UUID-brand API migration or by the P1 schema contract. The migration preflights should fail closed; this is the correct safety behavior. CI passing against a fresh disposable PostgreSQL database does not demonstrate compatibility with this existing production database.
 
-No production DDL, DML, migration, deployment, branch setting, or environment variable was changed during this inspection.
+No database DDL, DML, migration, deployment, branch setting, or environment variable was changed during this inspection.
 
-## Production facts verified
+## Previously inspected Neon database facts (not deployed-runtime facts)
 
 - Database: `neondb`; PostgreSQL 18.7.
 - Connection default: `current_schema() = public`; `search_path = "$user", public`.
@@ -62,7 +65,7 @@ The API's active routes/auth use `brand_id` UUID claims. The queue worker valida
 
 `backend/mcp/server.cjs` authenticates a static bearer key, but its `/v1/tools/call` handler only echoes the requested tool and arguments. It does not execute database tools, use a DB pool, or enforce tenant context. Its advertised `search/generate/analyze` list is not backed by implementations in this file. Do not treat MCP DB connectivity or MCP tenant isolation as implemented.
 
-## Hosting/runtime mapping
+## Hosting/runtime mapping (not applicable yet)
 
 - The connected Vercel account lists projects for Dairybuy and related work, but no ECM-AI project. No Dairybuy project was inspected for ECM secrets or treated as ECM infrastructure.
 - Repository deployment artifacts describe PM2 and Docker Compose. The deployment script assumes an already-provisioned host and runs `pm2 startOrReload`; it does not identify a surviving production host or provide a live service-to-Neon mapping.
