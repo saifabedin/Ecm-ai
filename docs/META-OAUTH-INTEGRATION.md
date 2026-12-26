@@ -24,6 +24,7 @@ The connector is feature-gated by `META_OAUTH_ENABLED=false`. It remains disable
 - Callback URL and dashboard origin are explicit configuration; production requires HTTPS and an allowlisted dashboard origin.
 - Meta API calls use a server-generated `appsecret_proof`, fixed HTTPS Graph API host, pinned API version, bounded response size and timeout, and no redirects.
 - Database rows and every asset query are tenant-scoped by the verified JWT brand. A composite foreign key ties each asset to the same-brand connection.
+- Only tenant admins can initiate OAuth, change selected ad accounts, or disconnect a Meta connection; other tenant members may read authorized reporting data.
 - OAuth start is rate limited. Tokens and authorization codes are never written to logs or API responses.
 - Campaign/insights APIs are GET-only and require a user-selected ad account.
 - Disconnect deletes the tenant's local token and assets. The user is also directed to remove ECM-AI from Meta Business Integrations to revoke the grant.
