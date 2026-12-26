@@ -44,7 +44,7 @@ async function hashPassword(password) {
 }
 
 async function verifyPassword(password, storedHash) {
-  if (typeof storedHash !== 'string') return false;
+  if (typeof password !== 'string' || typeof storedHash !== 'string') return false;
   if (storedHash.startsWith(BCRYPT_SHA256_PREFIX)) {
     const digest = crypto.createHash('sha256').update(password, 'utf8').digest('hex');
     return bcrypt.compare(digest, storedHash.slice(BCRYPT_SHA256_PREFIX.length));
@@ -142,7 +142,7 @@ router.post('/login', authRateLimiter, async (req, res, next) => {
   const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   const password = req.body.password;
 
-  if (!email || !password) return next(createError('VALIDATION_ERROR', 'email and password are required', 400));
+  if (!email || typeof password !== 'string' || !password) return next(createError('VALIDATION_ERROR', 'email and password are required', 400));
   if (!pool) return next(createError('AUTH_UNAVAILABLE', 'Authentication database is unavailable', 503));
   if (!process.env.JWT_SECRET) return next(createError('AUTH_CONFIG_ERROR', 'Authentication service is not configured', 500));
 
@@ -186,7 +186,7 @@ router.post('/login', authRateLimiter, async (req, res, next) => {
 
 router.post('/change-password', authenticateJWT, async (req, res, next) => {
   const { currentPassword, newPassword } = req.body || {};
-  if (!currentPassword || !validatePassword(newPassword)) {
+  if (typeof currentPassword !== 'string' || !currentPassword || !validatePassword(newPassword)) {
     return next(createError('VALIDATION_ERROR', 'Current password and a new password of 8–128 characters are required', 400));
   }
   if (!pool) return next(createError('AUTH_UNAVAILABLE', 'Authentication database is unavailable', 503));
