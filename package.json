@@ -32,11 +32,11 @@
     "node": ">=22.0.0"
   },
   "dependencies": {
-    "@hyperframes/core": "^0.6.12",
-    "@hyperframes/producer": "^0.6.12",
-    "axios": "^1.7.9",
+    "@hyperframes/core": "^0.10.75",
+    "@hyperframes/producer": "^0.10.75",
+    "axios": "^1.22.0",
     "bcrypt": "6.0.0",
-    "bullmq": "5.76.7",
+    "bullmq": "^6.9.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "4.22.2",
