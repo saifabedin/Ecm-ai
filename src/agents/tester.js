@@ -92,7 +92,7 @@ async function testAllEngines(brand_id) {
 
   logger.info('All engines tested', { brand_id, ...summary });
 
-  return { results, summary, all_passed: summary.error === 0 };
+  return { results, summary, all_passed: summary.error === 0 && summary.unconfigured === 0 && summary.unverified === 0 };
 }
 
 /**
