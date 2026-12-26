@@ -1,11 +1,9 @@
 /**
  * Tester Agent
  *
- * Validates engine responses for correctness:
- *   1. HTTP 2xx received from webhook
- *   2. brand_id present in response
- *   3. Required fields present (job_id, status, timestamp)
- *   4. No error payload on success
+ * Validates recorded engine responses and job ownership. Engine readiness checks
+ * are deliberately non-invasive and remain unverified until a read-only endpoint
+ * is configured; execution webhooks are never called by the tester.
  *
  * Also provides a DB-level job status validator.
  */
