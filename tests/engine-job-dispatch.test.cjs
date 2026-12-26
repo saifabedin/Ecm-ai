@@ -1,11 +1,26 @@
 'use strict';
 
-const test = require('node:test');
+const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { createEngineJobDispatcher } = require('../src/services/engineJobs');
 
 const BRAND_ID = '11111111-1111-4111-8111-111111111111';
 const JOB_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const previousN8nBaseUrl = process.env.N8N_BASE_URL;
+const previousCallbackSecret = process.env.N8N_CALLBACK_SECRET;
+
+before(() => {
+  process.env.N8N_BASE_URL = 'https://n8n.example.test/webhook';
+  process.env.N8N_CALLBACK_SECRET = 'unit-test-callback-secret-at-least-32-chars';
+});
+
+after(() => {
+  if (previousN8nBaseUrl === undefined) delete process.env.N8N_BASE_URL;
+  else process.env.N8N_BASE_URL = previousN8nBaseUrl;
+  if (previousCallbackSecret === undefined) delete process.env.N8N_CALLBACK_SECRET;
+  else process.env.N8N_CALLBACK_SECRET = previousCallbackSecret;
+});
+
 
 test('engine job is persisted before n8n receives the same job ID', async () => {
   const calls = [];
@@ -108,4 +123,20 @@ test('failure to mark a job failed is logged without hiding the original dispatc
   await assert.rejects(dispatch({ slug: 'brand-knowledge', brand_id: BRAND_ID }), /n8n timeout/);
   assert.equal(logged.length, 1);
   assert.match(logged[0][0], /Failed to mark/);
+});
+
+
+test('missing callback secret prevents job creation and webhook dispatch', async () => {
+  let dbCalls = 0;
+  let triggerCalls = 0;
+  const dispatch = createEngineJobDispatcher({
+    createJobId: () => JOB_ID,
+    getCallbackSecret: () => '',
+    queryFn: async () => { dbCalls += 1; },
+    triggerFn: async () => { triggerCalls += 1; },
+  });
+
+  await assert.rejects(dispatch({ slug: 'brand-knowledge', brand_id: BRAND_ID }), /N8N_CALLBACK_SECRET/);
+  assert.equal(dbCalls, 0);
+  assert.equal(triggerCalls, 0);
 });
