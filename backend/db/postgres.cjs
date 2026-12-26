@@ -3,15 +3,16 @@
 const { Pool } = require('pg');
 
 function parseConnectionHost(connectionString) {
+  let parsed;
   try {
-    const parsed = new URL(connectionString);
-    if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) {
-      throw new Error('Database connection URL must use PostgreSQL protocol');
-    }
-    return parsed.hostname;
+    parsed = new URL(connectionString);
   } catch {
     throw new Error('Database connection URL is invalid');
   }
+  if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) {
+    throw new Error('Database connection URL must use PostgreSQL protocol');
+  }
+  return parsed.hostname;
 }
 
 function isLocalHost(hostname) {
