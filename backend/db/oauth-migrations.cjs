@@ -15,7 +15,7 @@ const steps = [
   },
   {
     name: 'index oauth_states expiry',
-    sql: 'CREATE INDEX IF NOT EXISTS idx_oauth_states_expiry ON oauth_states(expires_at) WHERE consumed_at IS NULL',
+    sql: 'CREATE INDEX IF NOT EXISTS idx_oauth_states_expiry ON oauth_states(expires_at)',
   },
   {
     name: 'create oauth_connections',
