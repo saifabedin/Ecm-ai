@@ -3,6 +3,7 @@
 const { Router } = require('express');
 const { timingSafeEqual } = require('node:crypto');
 const { query } = require('../config/db');
+const { callbackRateLimiter } = require('../middleware/rateLimiter');
 
 const router = Router();
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -17,7 +18,7 @@ function secureSecretEquals(provided, expected) {
   return timingSafeEqual(providedBuffer, expectedBuffer);
 }
 
-router.post('/engine-callback', async (req, res) => {
+router.post('/engine-callback', callbackRateLimiter, async (req, res) => {
   const configuredSecret = process.env.N8N_CALLBACK_SECRET;
   if (typeof configuredSecret !== 'string' || configuredSecret.trim().length < 32) {
     return res.status(503).json({ error: 'CALLBACK_NOT_CONFIGURED' });
