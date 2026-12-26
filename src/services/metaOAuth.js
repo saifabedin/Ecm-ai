@@ -1,0 +1,291 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const axios = require('axios');
+
+const META_COOKIE_NAME = 'ecm_meta_oauth_tx';
+const META_REQUIRED_SCOPES = ['ads_read', 'business_management'];
+const META_ALLOWED_DATE_PRESETS = new Set(['today', 'yesterday', 'last_7d', 'last_30d']);
+
+function getMetaConfig(env = process.env) {
+  const enabled = env.META_OAUTH_ENABLED === 'true';
+  const version = env.META_GRAPH_API_VERSION || 'v27.0';
+  if (!/^v\\d+\\.\\d+$/.test(version)) throw new Error('META_GRAPH_API_VERSION must look like v27.0');
+
+  const redirectUri = env.META_OAUTH_REDIRECT_URI || '';
+  const frontendUrl = env.OAUTH_FRONTEND_URL || '';
+  const encryptionKey = env.OAUTH_TOKEN_ENCRYPTION_KEY || '';
+
+  if (!enabled) return { enabled: false, version };
+  if (!env.META_APP_ID || !env.META_APP_SECRET || !env.META_LOGIN_CONFIG_ID ||
+      !redirectUri || !frontendUrl || !/^[a-f0-9]{64}$/i.test(encryptionKey)) {
+    throw new Error('Meta OAuth is enabled but required server configuration is missing');
+  }
+
+  const redirect = new URL(redirectUri);
+  const frontend = new URL(frontendUrl);
+  const production = env.NODE_ENV === 'production';
+  if (production && (redirect.protocol !== 'https:' || frontend.protocol !== 'https:')) {
+    throw new Error('Meta OAuth redirect and frontend URLs must use HTTPS in production');
+  }
+  if (redirect.username || redirect.password || redirect.hash || frontend.username || frontend.password || frontend.hash) {
+    throw new Error('Meta OAuth URLs contain unsupported URL components');
+  }
+  return {
+    enabled: true,
+    version,
+    appId: env.META_APP_ID,
+    appSecret: env.META_APP_SECRET,
+    loginConfigId: env.META_LOGIN_CONFIG_ID,
+    redirectUri: redirect.toString(),
+    frontendUrl: frontend.origin,
+    encryptionKey: Buffer.from(encryptionKey, 'hex'),
+    secureCookie: production,
+  };
+}
+
+function createOAuthState() {
+  const state = crypto.randomBytes(32).toString('base64url');
+  return { state, stateHash: hashOAuthState(state) };
+}
+
+function hashOAuthState(state) {
+  if (typeof state !== 'string' || state.length < 32 || state.length > 256) {
+    throw new Error('Invalid OAuth state');
+  }
+  return crypto.createHash('sha256').update(state, 'utf8').digest('hex');
+}
+
+function safeStringEqual(left, right) {
+  if (typeof left !== 'string' || typeof right !== 'string') return false;
+  const a = Buffer.from(left, 'utf8');
+  const b = Buffer.from(right, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function readCookie(header, name) {
+  if (typeof header !== 'string') return null;
+  for (const part of header.split(';')) {
+    const index = part.indexOf('=');
+    if (index < 0) continue;
+    if (part.slice(0, index).trim() !== name) continue;
+    const value = part.slice(index + 1).trim();
+    try { return decodeURIComponent(value); } catch { return null; }
+  }
+  return null;
+}
+
+function encryptAccessToken(token, key) {
+  if (typeof token !== 'string' || !token || !Buffer.isBuffer(key) || key.length !== 32) {
+    throw new Error('A token and 32-byte encryption key are required');
+  }
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const ciphertext = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
+  return { ciphertext, iv, tag: cipher.getAuthTag() };
+}
+
+function decryptAccessToken(encrypted, key) {
+  if (!encrypted || !Buffer.isBuffer(key) || key.length !== 32) {
+    throw new Error('Encrypted token and 32-byte encryption key are required');
+  }
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, encrypted.iv);
+  decipher.setAuthTag(encrypted.tag);
+  return Buffer.concat([
+    decipher.update(encrypted.ciphertext),
+    decipher.final(),
+  ]).toString('utf8');
+}
+
+function createAppSecretProof(accessToken, appSecret) {
+  return crypto.createHmac('sha256', appSecret).update(accessToken, 'utf8').digest('hex');
+}
+
+function buildMetaAuthorizationUrl(config, state) {
+  if (!config?.enabled || typeof state !== 'string') throw new Error('Meta OAuth is not configured');
+  const url = new URL('https://www.facebook.com/' + config.version + '/dialog/oauth');
+  url.searchParams.set('client_id', config.appId);
+  url.searchParams.set('redirect_uri', config.redirectUri);
+  url.searchParams.set('response_type', 'code');
+  url.searchParams.set('config_id', config.loginConfigId);
+  url.searchParams.set('state', state);
+  return url.toString();
+}
+
+function graphError(error) {
+  const status = error?.response?.status;
+  const metaCode = error?.response?.data?.error?.code;
+  const subcode = error?.response?.data?.error?.error_subcode;
+  const result = new Error('Meta API request failed');
+  result.status = status === 401 || status === 403 ? status : 502;
+  result.metaCode = Number.isInteger(metaCode) ? metaCode : undefined;
+  result.metaSubcode = Number.isInteger(subcode) ? subcode : undefined;
+  return result;
+}
+
+function createMetaClient(config, accessToken) {
+  if (!config?.enabled || !accessToken) throw new Error('Meta API is not configured');
+  const baseURL = 'https://graph.facebook.com/' + config.version + '/';
+  const appsecretProof = createAppSecretProof(accessToken, config.appSecret);
+  return {
+    async get(path, params = {}) {
+      try {
+        const response = await axios.get(baseURL + path.replace(/^\\/+/, ''), {
+          params: { ...params, access_token: accessToken, appsecret_proof: appsecretProof },
+          timeout: 12000,
+          maxRedirects: 0,
+          maxContentLength: 1024 * 1024,
+          maxBodyLength: 1024 * 1024,
+        });
+        return response.data;
+      } catch (error) {
+        throw graphError(error);
+      }
+    },
+  };
+}
+
+async function exchangeAuthorizationCode(config, code) {
+  const baseURL = 'https://graph.facebook.com/' + config.version + '/oauth/access_token';
+  try {
+    const response = await axios.get(baseURL, {
+      params: {
+        client_id: config.appId,
+        client_secret: config.appSecret,
+        redirect_uri: config.redirectUri,
+        code,
+      },
+      timeout: 12000,
+      maxRedirects: 0,
+      maxContentLength: 256 * 1024,
+    });
+    if (typeof response.data?.access_token !== 'string') throw new Error('Meta did not return an access token');
+    return response.data;
+  } catch (error) {
+    if (error.message === 'Meta did not return an access token') throw error;
+    throw graphError(error);
+  }
+}
+
+async function exchangeLongLivedToken(config, shortLivedToken) {
+  const baseURL = 'https://graph.facebook.com/' + config.version + '/oauth/access_token';
+  try {
+    const response = await axios.get(baseURL, {
+      params: {
+        grant_type: 'fb_exchange_token',
+        client_id: config.appId,
+        client_secret: config.appSecret,
+        fb_exchange_token: shortLivedToken,
+      },
+      timeout: 12000,
+      maxRedirects: 0,
+      maxContentLength: 256 * 1024,
+    });
+    if (typeof response.data?.access_token !== 'string') throw new Error('Meta did not return a long-lived access token');
+    return response.data;
+  } catch (error) {
+    if (error.message === 'Meta did not return a long-lived access token') throw error;
+    throw graphError(error);
+  }
+}
+
+async function inspectAccessToken(config, accessToken) {
+  const appToken = config.appId + '|' + config.appSecret;
+  try {
+    const response = await axios.get('https://graph.facebook.com/' + config.version + '/debug_token', {
+      params: { input_token: accessToken, access_token: appToken },
+      timeout: 12000,
+      maxRedirects: 0,
+      maxContentLength: 256 * 1024,
+    });
+    const data = response.data?.data;
+    if (!data?.is_valid || String(data.app_id) !== String(config.appId) || !data.user_id) {
+      throw new Error('Meta returned an invalid token for this app');
+    }
+    const scopes = Array.isArray(data.scopes) ? data.scopes : [];
+    const missing = META_REQUIRED_SCOPES.filter(scope => !scopes.includes(scope));
+    if (missing.length) {
+      const error = new Error('Meta permissions missing: ' + missing.join(', '));
+      error.code = 'META_REQUIRED_PERMISSIONS_MISSING';
+      throw error;
+    }
+    return {
+      providerUserId: String(data.user_id),
+      scopes,
+      expiresAt: Number(data.expires_at) > 0 ? new Date(Number(data.expires_at) * 1000) : null,
+    };
+  } catch (error) {
+    if (error.code === 'META_REQUIRED_PERMISSIONS_MISSING' || error.message === 'Meta returned an invalid token for this app') throw error;
+    throw graphError(error);
+  }
+}
+
+async function getMetaProfile(config, accessToken) {
+  const client = createMetaClient(config, accessToken);
+  const profile = await client.get('/me', { fields: 'id,name' });
+  if (!profile?.id) throw new Error('Meta profile could not be verified');
+  return { id: String(profile.id), name: typeof profile.name === 'string' ? profile.name.slice(0, 255) : null };
+}
+
+async function getMetaAdAccounts(config, accessToken) {
+  const client = createMetaClient(config, accessToken);
+  const fields = 'id,name,account_status,currency,timezone_name,business{id,name}';
+  const accounts = [];
+  let after;
+  for (let page = 0; page < 3; page += 1) {
+    const result = await client.get('/me/adaccounts', { fields, limit: 100, ...(after ? { after } : {}) });
+    if (!Array.isArray(result?.data)) throw new Error('Meta ad-account response was invalid');
+    accounts.push(...result.data.filter(account =>
+      typeof account.id === 'string' && /^act_\\d+$/.test(account.id) &&
+      typeof account.name === 'string'
+    ));
+    after = result.paging?.cursors?.after;
+    if (!result.paging?.next || !after || accounts.length >= 300) break;
+  }
+  return accounts.slice(0, 300);
+}
+
+function normalizeMetaAccount(account) {
+  return {
+    providerAssetId: account.id,
+    assetType: 'ad_account',
+    name: account.name.slice(0, 255),
+    currency: typeof account.currency === 'string' ? account.currency.slice(0, 8) : null,
+    timezoneName: typeof account.timezone_name === 'string' ? account.timezone_name.slice(0, 96) : null,
+    providerStatus: Number.isInteger(account.account_status) ? account.account_status : null,
+    metadata: {
+      business_id: typeof account.business?.id === 'string' ? account.business.id : null,
+      business_name: typeof account.business?.name === 'string' ? account.business.name.slice(0, 255) : null,
+    },
+  };
+}
+
+function buildFrontendResultUrl(config, status) {
+  const url = new URL('/#/connections', config.frontendUrl);
+  url.searchParams.set('meta', status);
+  return url.toString();
+}
+
+module.exports = {
+  META_COOKIE_NAME,
+  META_REQUIRED_SCOPES,
+  META_ALLOWED_DATE_PRESETS,
+  getMetaConfig,
+  createOAuthState,
+  hashOAuthState,
+  safeStringEqual,
+  readCookie,
+  encryptAccessToken,
+  decryptAccessToken,
+  createAppSecretProof,
+  buildMetaAuthorizationUrl,
+  graphError,
+  createMetaClient,
+  exchangeAuthorizationCode,
+  exchangeLongLivedToken,
+  inspectAccessToken,
+  getMetaProfile,
+  getMetaAdAccounts,
+  normalizeMetaAccount,
+  buildFrontendResultUrl,
+};
