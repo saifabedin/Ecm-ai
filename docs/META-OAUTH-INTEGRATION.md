@@ -60,7 +60,7 @@ Meta's documentation states that permissions without Advanced Access are general
 
 Before production:
 - Publish Privacy Policy, Terms, data deletion instructions, and a verified support contact.
-- Configure Meta deauthorization and data-deletion callbacks and test them with Meta's test users.
+- Configure the implemented callbacks in Meta App Dashboard: `/api/integrations/meta/deauthorize` and `/api/integrations/meta/data-deletion`; test them with Meta's test users.
 - Verify token expiration/reconnect behavior and tenant isolation with two distinct Meta test businesses.
 - Complete Meta App Review/Advanced Access.
 - Keep the production feature flag disabled until all approval gates pass.
