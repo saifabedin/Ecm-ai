@@ -97,3 +97,35 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - run: docker build -t ecm-ai-backend:ci .
+
+  live-smoke:
+    if: github.ref == 'refs/heads/feature/live-smoke-verification'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify API health endpoint
+        run: |
+          curl --retry 12 --retry-delay 5 --retry-connrefused --retry-all-errors --max-time 20 -fsS https://ecm-ai-api.onrender.com/health | tee /tmp/health.json
+          grep -q '"status":"ok"' /tmp/health.json
+      - name: Verify auth validation endpoint without creating data
+        run: |
+          status=$(curl -sS --max-time 30 -o /tmp/login.json -w '%{http_code}' \
+            -H 'Content-Type: application/json' -d '{}' \
+            https://ecm-ai-api.onrender.com/api/auth/login)
+          test "$status" = "400"
+          grep -q 'VALIDATION_ERROR' /tmp/login.json
+      - name: Verify dashboard CORS preflight
+        run: |
+          curl -sS --max-time 30 -D /tmp/cors.headers -o /dev/null -X OPTIONS \
+            -H 'Origin: https://ecm-ai-dashboard.onrender.com' \
+            -H 'Access-Control-Request-Method: POST' \
+            -H 'Access-Control-Request-Headers: content-type,authorization' \
+            https://ecm-ai-api.onrender.com/api/auth/login
+          grep -qi '^access-control-allow-origin: https://ecm-ai-dashboard.onrender.com' /tmp/cors.headers
+      - name: Verify dashboard and entry bundle
+        run: |
+          status=$(curl -sS --max-time 30 -o /tmp/dashboard.html -w '%{http_code}' https://ecm-ai-dashboard.onrender.com/)
+          test "$status" = "200"
+          grep -qi '<html' /tmp/dashboard.html
+          asset=$(grep -oE 'src="[^"]+\.js"' /tmp/dashboard.html | head -1 | cut -d'"' -f2)
+          test -n "$asset"
+          curl -fsS --max-time 30 "https://ecm-ai-dashboard.onrender.com$asset" -o /dev/null
