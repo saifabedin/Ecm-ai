@@ -62,3 +62,13 @@ The worker and API run as separate processes under PM2/Compose; they cannot shar
 - An earlier branch run had one assertion left over from the pre-registry shared-memory migration; it was replaced with an assertion for the central registry.
 - The latest exact-head CI must pass all jobs after the schema contract and pgvector workflow changes before this P1 batch is accepted.
 - P1 remains in progress until CI verifies both schema families and drift checks, followed by final review of all migration entrypoints and ownership boundaries.
+
+
+### Final P1 review additions
+
+- Added pre-DDL type/nullability and missing-column checks for every existing table covered by the contract. Only explicitly additive onboarding columns on `brands` may be absent before their migration steps.
+- Expanded the schema contract to cover all migration-created core columns and indexes, migration-ledger shape, tenant sentinel checks, brand foreign keys, and memory conflict/reference foreign keys and uniqueness.
+- Hardened the shared pool factory so overrides cannot replace the selected connection URL or weaken TLS; non-PostgreSQL URLs and remote `DB_SSL=false` are rejected in every environment.
+- Added regression tests for these failure paths.
+
+The latest exact-head CI is the acceptance gate for this batch. P1 is not marked complete or merged until it finishes green and the final diff review passes.
