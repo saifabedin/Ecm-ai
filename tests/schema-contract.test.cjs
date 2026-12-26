@@ -78,6 +78,7 @@ test('pre-DDL drift preflight allows absent tables and additive columns for migr
       return { rows: [
         { table_name: 'brands', column_name: 'brand_id', data_type: 'uuid', udt_name: 'uuid', is_nullable: 'NO' },
         { table_name: 'brands', column_name: 'name', data_type: 'character varying', udt_name: 'varchar', is_nullable: 'NO' },
+        { table_name: 'brands', column_name: 'domain', data_type: 'character varying', udt_name: 'varchar', is_nullable: 'YES' },
         { table_name: 'brands', column_name: 'is_active', data_type: 'boolean', udt_name: 'bool', is_nullable: 'NO' },
         { table_name: 'brands', column_name: 'created_at', data_type: 'timestamp with time zone', udt_name: 'timestamptz', is_nullable: 'NO' },
       ] };
