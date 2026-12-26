@@ -77,3 +77,60 @@ The latest exact-head CI is the acceptance gate for this batch. P1 is not marked
 - Existing-table preflight now also validates primary keys, tenant/brand foreign keys, memory-reference uniqueness and existing tenant-sentinel checks before issuing DDL. Missing additive onboarding fields on `brands` remain explicitly allowed because the ordered migration adds them.
 - The legacy Galaxy/global graph migration was reduced to a no-DB fail-closed stub; the analytics migration remains blocked. Neither can open a database connection.
 - Exact-head CI run `51938323559` passed: 118 tests, 0 failures, 0 skipped; lint, syntax, frontend build and Docker build all green.
+
+
+## Post-merge and P1 audit checkpoint (2026-12-26)
+
+### P0 post-merge verification
+
+- PR #1 is merged into `main` at `9b19bd5b3d44485f4491182512d2843770ad8674`.
+- Post-merge `main` CI run [51933545763](https://github.com/saifabedin/Ecm-ai/actions/runs/51933545763) completed successfully: lint, syntax, test, and build all PASS.
+- No production migration or deployment was run.
+
+### P1 branch state
+
+- Working branch: `repair/phase-1-db-architecture`.
+- Latest audited code HEAD: `62b33133058e83cd7c232668a9c7a6612b4f2385`.
+- The branch is 78 commits ahead of `main`, 0 behind, across 26 changed files.
+- No P1 pull request is open. Do not merge until the remaining operational/configuration gates are resolved and a final review is complete.
+
+### P1 code audit fixes
+
+- Found that `NODE_ENV=test` previously allowed migration configuration to select a remote `DATABASE_URL` or `NEON_DATABASE_URL` when TLS was enabled.
+- The shared connection factory now rejects every non-loopback migration target in test mode, regardless of which URL variable selected it.
+- Added two regression tests covering remote `DATABASE_URL` and remote `NEON_DATABASE_URL` in test mode.
+- Removed the duplicate `migrate:shared-memory` package script entry.
+
+### Exact-head verification
+
+- CI run [51954096164](https://github.com/saifabedin/Ecm-ai/actions/runs/51954096164) on exact HEAD `62b33133058e83cd7c232668a9c7a6612b4f2385` completed successfully.
+- Lint, syntax, PostgreSQL-backed test job, frontend build, and Docker build all PASS.
+- Test output: 120 tests, 120 pass, 0 fail, 0 skipped.
+- Both migration families ran twice against disposable CI PostgreSQL; schema verification passed after both runs.
+- The latest run is green for the exact audited code head. Documentation-only follow-up commits, if any, must still receive their own CI run.
+
+### Neon control-plane observations (read-only metadata only)
+
+- Confirmed project ID: `winter-mud-56640157` (project display name: `Content systm`).
+- Only one branch is listed: `production` (`br-rough-lab-a9d5g250`), marked primary/default and currently ready.
+- The production branch is not protected in Neon.
+- Its read-write endpoint reports `pooler_enabled=false`; the repository's `.env.example` currently describes runtime `DATABASE_URL` as a pooler URL. This configuration assumption must be reconciled with the actual deployment environment.
+- No Neon snapshots were listed. The project reports six-hour history retention.
+- The compute was idle/suspended when inspected. No SQL was run because a live read-only query would wake the compute and could incur usage. No secret values were read.
+
+### Repository protection observations
+
+- GitHub reports `main` as unprotected.
+- No branch protection or ruleset changes were made.
+
+### Remaining P1 / production-readiness blockers
+
+1. Obtain an operator-confirmed mapping of each deployed API/worker/MCP service to the exact Neon project, branch, database, and schema/search_path. Record environment-variable names and target host class only; do not expose secret values.
+2. Resolve whether runtime `DATABASE_URL` should use a direct or pooled endpoint; align Neon endpoint settings, deployment variables, and documentation.
+3. Review all API/worker/MCP pool lifecycle and startup/readiness behavior against the shared connection contract.
+4. Establish an isolated Neon test branch or other approved production-like disposable target for schema-only verification and recovery rehearsal. No branch was created.
+5. Define and verify backup/restore and recovery evidence before any production migration.
+6. Review and separately approve GitHub `main` and Neon `production` protection settings.
+7. Perform live schema-contract verification only after an isolated test target is available or the operator explicitly approves waking the production compute and any associated usage.
+
+**Current decision:** P1 code changes and exact-head CI are green, but P1 is not signed off. Production runtime mapping, pooler configuration, isolation/recovery evidence, and branch protection remain open. No production database writes, migrations, deployments, or infrastructure changes were performed.
