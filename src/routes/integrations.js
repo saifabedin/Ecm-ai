@@ -81,13 +81,13 @@ async function recordAudit(brandId, userId, eventType, outcome, metadata = {}) {
 async function getConnectionAndToken(brandId, providerAssetId) {
   const result = await query(
     `SELECT c.id AS connection_id, c.brand_id, c.access_token_ciphertext,
-            c.access_token_iv, c.access_token_tag, c.status AS connection_status,
+            c.access_token_iv, c.access_token_tag, c.status AS connection_status, c.token_expires_at,
             a.id AS asset_id, a.provider_asset_id, a.name AS asset_name
      FROM oauth_assets a
      INNER JOIN oauth_connections c
        ON c.id = a.connection_id AND c.brand_id = a.brand_id
      WHERE a.brand_id = $1 AND c.brand_id = $1
-       AND c.provider = 'meta' AND c.status = 'connected'
+       AND c.provider = 'meta' AND c.status IN ('connected', 'reauthorization_required')
        AND a.asset_type = 'ad_account' AND a.provider_asset_id = $2
        AND a.selected = TRUE
      LIMIT 1`,
