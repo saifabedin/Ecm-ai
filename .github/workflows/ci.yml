@@ -120,3 +120,23 @@ jobs:
           test "$status" -ne 0
           echo "$output" | grep -q 'LEGACY_BULLMQ_WORKER_QUARANTINED'
 
+  staging-smoke:
+    runs-on: ubuntu-latest
+    needs: [lint, syntax, test, build]
+    if: github.ref == 'refs/heads/feature/tenant-scoped-oauth-integrations'
+    steps:
+      - name: Verify staging API and dashboard
+        run: |
+          set -euo pipefail
+          API="https://ecm-ai-oauth-staging-api-final.onrender.com"
+          DASH="https://ecm-ai-oauth-staging-dashboard.onrender.com"
+          curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 10 "$API/health"
+          curl --fail --silent --show-error --head "$DASH/"
+          code=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$API/api/integrations/meta/status")
+          test "$code" = "401"
+          headers=$(curl --silent --show-error --dump-header - --output /dev/null --request OPTIONS "$API/api/integrations/meta/start" \
+            --header "Origin: $DASH" \
+            --header "Access-Control-Request-Method: POST" \
+            --header "Access-Control-Request-Headers: authorization,content-type,x-brand-id")
+          echo "$headers" | grep -iq "access-control-allow-origin: $DASH"
+          echo "$headers" | grep -iq "access-control-allow-credentials: true"
