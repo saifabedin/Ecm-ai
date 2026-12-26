@@ -135,7 +135,10 @@ const REQUIRED_INDEXES = [
 const REQUIRED_CONSTRAINTS = [
   { table: 'brands', name: 'brands_pkey' },
   { table: 'users', name: 'users_pkey' },
+  { table: 'shared_memory', name: 'shared_memory_pkey' },
   { table: 'shared_memory', name: 'shared_memory_tenant_id_real_check' },
+  { table: 'memory_conflicts', name: 'memory_conflicts_pkey' },
+  { table: 'memory_references', name: 'memory_references_pkey' },
   { table: 'schema_migrations', name: 'schema_migrations_pkey' },
  ];
 
