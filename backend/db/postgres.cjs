@@ -4,7 +4,11 @@ const { Pool } = require('pg');
 
 function parseConnectionHost(connectionString) {
   try {
-    return new URL(connectionString).hostname;
+    const parsed = new URL(connectionString);
+    if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) {
+      throw new Error('Database connection URL must use PostgreSQL protocol');
+    }
+    return parsed.hostname;
   } catch {
     throw new Error('Database connection URL is invalid');
   }
@@ -51,8 +55,8 @@ function resolveDatabaseConfig({
   const hostname = parseConnectionHost(connectionString);
   const local = isLocalHost(hostname);
 
-  if (env.DB_SSL === 'false' && !local && env.NODE_ENV !== 'test') {
-    throw new Error('DB_SSL=false is only allowed for loopback databases or NODE_ENV=test');
+  if (env.DB_SSL === 'false' && !local) {
+    throw new Error('DB_SSL=false is only allowed for loopback databases');
   }
 
   const ssl = env.DB_SSL === 'false' || (local && env.DB_SSL !== 'true')
