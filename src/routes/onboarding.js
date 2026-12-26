@@ -11,6 +11,19 @@ const ALLOWED_NICHES = new Set(['dental', 'real_estate', 'agency', 'general']);
 
 router.use(authenticateJWT, requireBrandId, verifyBrandOwnership);
 
+router.get('/status', async (req, res, next) => {
+  try {
+    const result = await query(
+      'SELECT whatsapp_number, cal_link, niche, onboarding_complete FROM brands WHERE brand_id = $1',
+      [req.brand_id]
+    );
+    if (!result.rows.length) return next(createError('BRAND_NOT_FOUND', 'Business workspace was not found', 404));
+    return success(res, result.rows[0]);
+  } catch {
+    return next(createError('ONBOARDING_STATUS_FAILED', 'Connection settings could not be loaded', 500));
+  }
+});
+
 router.post('/niche', async (req, res, next) => {
   const { niche, business_name } = req.body || {};
   if (!ALLOWED_NICHES.has(niche) || typeof business_name !== 'string' ||
