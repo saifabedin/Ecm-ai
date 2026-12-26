@@ -22,19 +22,20 @@ test('active UUID-brand migration is registered with a stable checksum and is id
   const client = await pool.connect();
   try {
     const registered = await client.query(
-      'SELECT version, name, checksum FROM public.schema_migrations WHERE version = $1',
-      [1],
+      'SELECT version, name, checksum FROM public.schema_migrations WHERE family = $1 AND version = $2',
+      ['uuid-brand', 1],
     );
     assert.equal(registered.rows.length, 1);
     assert.equal(registered.rows[0].name, 'uuid-brand-baseline');
     assert.equal(registered.rows[0].checksum, migrationChecksum({
+      family: 'uuid-brand',
       version: 1,
       name: 'uuid-brand-baseline',
       steps,
     }));
 
     const result = await runMigrationRegistry(client, [
-      { version: 1, name: 'uuid-brand-baseline', steps },
+      { family: 'uuid-brand', version: 1, name: 'uuid-brand-baseline', steps },
     ]);
     assert.deepEqual(result, { applied: [], skipped: [1] });
   } finally {
