@@ -1,7 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Pool } = require('pg');
-const { steps } = require('../src/database/migrate.js');
+const { steps: uuidSteps } = require('../src/database/migrate.js');
+const { steps: sharedMemorySteps } = require('../backend/db/migrate-shared-memory.cjs');
 const { migrationChecksum, runMigrationRegistry } = require('../backend/db/migration-registry.cjs');
 
 function getDisposableCiDatabaseUrl() {
@@ -31,13 +32,30 @@ test('active UUID-brand migration is registered with a stable checksum and is id
       family: 'uuid-brand',
       version: 1,
       name: 'uuid-brand-baseline',
-      steps,
+      steps: uuidSteps,
     }));
 
     const result = await runMigrationRegistry(client, [
-      { family: 'uuid-brand', version: 1, name: 'uuid-brand-baseline', steps },
+      { family: 'uuid-brand', version: 1, name: 'uuid-brand-baseline', steps: uuidSteps },
     ]);
     assert.deepEqual(result, { applied: [], skipped: [1] });
+
+    const shared = await client.query(
+      'SELECT version, name, checksum FROM public.schema_migrations WHERE family = $1 AND version = $2',
+      ['shared-memory', 1],
+    );
+    assert.equal(shared.rows.length, 1);
+    assert.equal(shared.rows[0].name, 'shared-memory-baseline');
+    assert.equal(shared.rows[0].checksum, migrationChecksum({
+      family: 'shared-memory',
+      version: 1,
+      name: 'shared-memory-baseline',
+      steps: sharedMemorySteps,
+    }));
+    const sharedResult = await runMigrationRegistry(client, [
+      { family: 'shared-memory', version: 1, name: 'shared-memory-baseline', steps: sharedMemorySteps },
+    ]);
+    assert.deepEqual(sharedResult, { applied: [], skipped: [1] });
   } finally {
     client.release();
     await pool.end();
