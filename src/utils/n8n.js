@@ -94,41 +94,49 @@ async function triggerWorkflow(slug, brand_id, payload = {}) {
  * @returns {{ slug, status: 'ok'|'error', latency_ms, error? }}
  */
 async function pingEngine(slug) {
-  const start = Date.now();
-  let webhookUrl;
-  try {
-    webhookUrl = resolveWebhookUrl(slug);
-    await axios.post(webhookUrl, {
-      brand_id:  '00000000-0000-4000-a000-000000000000',
-      engine_id: slug,
-      job_id:    uuidv4(),
-      payload:   { _ping: true },
-      timestamp: new Date().toISOString()
-    }, {
-      headers: buildHeaders(),
-      timeout: 8000
-    });
-    return { slug, status: 'ok', latency_ms: Date.now() - start, url: webhookUrl };
-  } catch (err) {
+  const startedAt = Date.now();
+
+  if (!Object.prototype.hasOwnProperty.call(WEBHOOK_MAP, slug)) {
     return {
       slug,
-      status:     'error',
-      latency_ms: Date.now() - start,
-      url:        webhookUrl || null,
-      error:      err.message
+      status: 'error',
+      latency_ms: 0,
+      error: `Unknown engine slug: "${String(slug)}"`
     };
   }
+
+  const baseUrl = process.env.N8N_BASE_URL || process.env.N8N_WEBHOOK_BASE_URL;
+  if (!baseUrl) {
+    return {
+      slug,
+      status: 'unconfigured',
+      latency_ms: 0,
+      error: 'N8N_BASE_URL is not configured'
+    };
+  }
+
+  // Never POST a health-check payload to an execution webhook. A webhook POST
+  // can run real workflows, create records, publish content, or trigger ads.
+  // Until a dedicated read-only health endpoint exists, report readiness as
+  // unverified rather than causing side effects or claiming the engine is up.
+  return {
+    slug,
+    status: 'unverified',
+    latency_ms: Date.now() - startedAt,
+    error: 'No dedicated read-only engine health endpoint is configured; workflow webhook was not invoked'
+  };
 }
 
-/**
- * Ping all 15 engines concurrently.
- * Returns array of ping results sorted by slug.
- */
 async function pingAllEngines() {
   const results = await Promise.all(ALL_ENGINE_SLUGS.map(pingEngine));
-  const ok    = results.filter(r => r.status === 'ok').length;
-  const error = results.filter(r => r.status === 'error').length;
-  return { engines: results, summary: { total: results.length, ok, error } };
+  const ok = results.filter(result => result.status === 'ok').length;
+  const error = results.filter(result => result.status === 'error').length;
+  const unconfigured = results.filter(result => result.status === 'unconfigured').length;
+  const unverified = results.filter(result => result.status === 'unverified').length;
+  return {
+    engines: results,
+    summary: { total: results.length, ok, error, unconfigured, unverified }
+  };
 }
 
 module.exports = { triggerWorkflow, pingEngine, pingAllEngines, WEBHOOK_MAP, ALL_ENGINE_SLUGS };
