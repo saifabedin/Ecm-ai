@@ -71,6 +71,22 @@ test('remote production databases cannot disable TLS verification', () => {
   }), /only allowed for loopback databases/);
 });
 
+test('pool overrides cannot replace the selected URL or weaken TLS', () => {
+  const config = resolveDatabaseConfig({
+    purpose: 'runtime',
+    env: { NODE_ENV: 'production', DATABASE_URL: 'postgresql://db.example/ecm' },
+    overrides: { ssl: false, connectionString: 'postgresql://other.example/ecm', max: 8 },
+  });
+  assert.match(config.connectionString, /db\\.example/);
+  assert.deepEqual(config.ssl, { rejectUnauthorized: true });
+  assert.equal(config.max, 8);
+  assert.throws(() => resolveDatabaseConfig({
+    purpose: 'runtime',
+    env: { NODE_ENV: 'test', DATABASE_URL: 'postgresql://127.0.0.1/ecm' },
+    overrides: { max: 0 },
+  }), /max must be an integer/);
+});
+
 test('test processes also cannot disable TLS for a remote database', () => {
   assert.throws(() => resolveDatabaseConfig({
     purpose: 'runtime',
