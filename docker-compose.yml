@@ -6,8 +6,8 @@ services:
     environment:
       NODE_ENV: production
       PORT: "4000"
-      REDIS_HOST: redis
-      REDIS_PORT: "6379"
+      # env_file may contain localhost; override it for Compose networking.
+      REDIS_URL: redis://redis:6379
     ports:
       - "${PORT:-4000}:4000"
     restart: unless-stopped
@@ -21,27 +21,32 @@ services:
       retries: 3
       start_period: 10s
 
+  # Intentionally excluded from the default stack. The legacy BullMQ worker
+  # uses an incompatible tenant/log/memory contract and is quarantined in code.
+  # Do not enable this profile until the worker is migrated and reviewed.
   worker:
+    profiles: ["legacy-worker-quarantined"]
     build: .
     command: node backend/queues/worker.cjs
     env_file: .env
     environment:
       NODE_ENV: production
-      REDIS_HOST: redis
-      REDIS_PORT: "6379"
+      REDIS_URL: redis://redis:6379
     restart: unless-stopped
     depends_on:
       redis:
         condition: service_healthy
 
+  # This service is a fail-closed placeholder, not a real MCP implementation.
+  # Keep it out of the default production stack until protocol support exists.
   mcp:
+    profiles: ["mcp-placeholder"]
     build: .
     command: node backend/mcp/server.cjs
     env_file: .env
     environment:
       NODE_ENV: production
-      REDIS_HOST: redis
-      REDIS_PORT: "6379"
+      REDIS_URL: redis://redis:6379
     ports:
       - "127.0.0.1:3000:3000"
     restart: unless-stopped
