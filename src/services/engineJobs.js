@@ -50,7 +50,7 @@ function createEngineJobDispatcher({
     );
 
     try {
-      const dispatched = await triggerFn(slug, brand_id, storedPayload, { job_id });
+      await triggerFn(slug, brand_id, storedPayload, { job_id });
       return {
         job_id,
         status: 'queued',
