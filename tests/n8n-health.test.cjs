@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { pingEngine, pingAllEngines, ALL_ENGINE_SLUGS } = require('../src/utils/n8n');
+const { pingEngine, pingAllEngines, resolveWebhookUrl, ALL_ENGINE_SLUGS } = require('../src/utils/n8n');
 
 function withEnv(values, handler) {
   const previous = {};
@@ -64,4 +64,30 @@ test('all-engine health summary reports unverified instead of false success', as
   assert.equal(result.summary.unverified, ALL_ENGINE_SLUGS.length);
   assert.equal(result.summary.unconfigured, 0);
   assert.ok(result.engines.every(engine => engine.status === 'unverified'));
+});
+
+
+test('n8n webhook URL resolution avoids duplicate webhook path segments', () => {
+  const fromWebhookBase = withEnv({
+    N8N_BASE_URL: undefined,
+    N8N_WEBHOOK_BASE_URL: 'https://n8n.example.test/webhook/',
+  }, () => resolveWebhookUrl('brand-knowledge'));
+  assert.equal(fromWebhookBase, 'https://n8n.example.test/webhook/engine-1');
+
+  const fromRootBase = withEnv({
+    N8N_BASE_URL: 'https://n8n.example.test/',
+    N8N_WEBHOOK_BASE_URL: undefined,
+  }, () => resolveWebhookUrl('brand-knowledge'));
+  assert.equal(fromRootBase, 'https://n8n.example.test/webhook/engine-1');
+});
+
+test('n8n webhook URL resolution rejects invalid protocols and unknown engines', () => {
+  assert.throws(() => withEnv({
+    N8N_BASE_URL: 'javascript:alert(1)',
+    N8N_WEBHOOK_BASE_URL: undefined,
+  }, () => resolveWebhookUrl('brand-knowledge')), /HTTP\(S\) URL/);
+
+  assert.throws(() => withEnv({
+    N8N_BASE_URL: 'https://n8n.example.test',
+  }, () => resolveWebhookUrl('not-an-engine')), /Unknown engine slug/);
 });
