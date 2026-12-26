@@ -62,9 +62,9 @@ function buildHeaders() {
  * @param {object} payload   - engine-specific input data
  * @returns {{ job_id, webhook_url, n8n_response }}
  */
-async function triggerWorkflow(slug, brand_id, payload = {}) {
+async function triggerWorkflow(slug, brand_id, payload = {}, options = {}) {
   const webhookUrl = resolveWebhookUrl(slug);
-  const job_id = uuidv4();
+  const job_id = options.job_id || uuidv4();
 
   const body = {
     brand_id,
