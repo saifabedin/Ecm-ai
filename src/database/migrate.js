@@ -310,4 +310,4 @@ async function migrate() {
 
 if (require.main === module) migrate();
 
-module.exports = { migrate, assertCompatibleSchema, runMigrationSteps, runMigrationRegistry };
+module.exports = { migrate, assertCompatibleSchema, runMigrationSteps, runMigrationRegistry, steps };
