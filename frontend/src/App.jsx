@@ -1,42 +1,42 @@
-import React from 'react'
+import React, { lazy, Suspense } from 'react'
 import { HashRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
 import Sidebar from './components/Sidebar'
 import Header from './components/Header'
-import Dashboard from './components/Dashboard'
-import Discover from './components/Discover'
-import KnowledgeGraph from './components/KnowledgeGraph'
-import AgentMemory from './components/AgentMemory'
-import KnowledgeGalaxy from './components/KnowledgeGalaxy'
-import AgentCollaboration from './components/AgentCollaboration'
-import SelfLearning from './components/SelfLearning'
-import ExecutiveDashboard from './components/ExecutiveDashboard'
-import SystemHealth from './components/SystemHealth'
-import CreateContent from './components/create/CreateContent'
-import ManageAds from './components/ads/ManageAds'
-import ContentCalendar from './components/calendar/ContentCalendar'
-import CRM from './components/CRM'
-import Research from './components/Research'
-import Documents from './components/Documents'
-import Funnel from './components/Funnel'
-import Outreach from './components/Outreach'
-import VoiceCalls from './components/VoiceCalls'
-import Chat from './components/Chat'
-import AITeam from './components/AITeam'
-import HelpCenter from './components/HelpCenter'
-import Proposals from './components/Proposals'
-import LeadIntel from './components/LeadIntel'
-import Meetings from './components/Meetings'
-import ClientSuccess from './components/ClientSuccess'
-import Autopilot from './components/Autopilot'
-import ImageStudio from './components/studio/ImageStudio'
-import VideoStudio from './components/studio/VideoStudio'
-import Settings from './components/Settings'
-import Billing from './components/Billing'
-import Connections from './components/Connections'
-import AdminPanel from './components/admin/AdminPanel'
-import Login from './components/auth/Login'
-import Register from './components/auth/Register'
-import Onboarding from './components/auth/Onboarding'
+const Dashboard = lazy(() => import('./components/Dashboard'))
+const Discover = lazy(() => import('./components/Discover'))
+const KnowledgeGraph = lazy(() => import('./components/KnowledgeGraph'))
+const AgentMemory = lazy(() => import('./components/AgentMemory'))
+const KnowledgeGalaxy = lazy(() => import('./components/KnowledgeGalaxy'))
+const AgentCollaboration = lazy(() => import('./components/AgentCollaboration'))
+const SelfLearning = lazy(() => import('./components/SelfLearning'))
+const ExecutiveDashboard = lazy(() => import('./components/ExecutiveDashboard'))
+const SystemHealth = lazy(() => import('./components/SystemHealth'))
+const CreateContent = lazy(() => import('./components/create/CreateContent'))
+const ManageAds = lazy(() => import('./components/ads/ManageAds'))
+const ContentCalendar = lazy(() => import('./components/calendar/ContentCalendar'))
+const CRM = lazy(() => import('./components/CRM'))
+const Research = lazy(() => import('./components/Research'))
+const Documents = lazy(() => import('./components/Documents'))
+const Funnel = lazy(() => import('./components/Funnel'))
+const Outreach = lazy(() => import('./components/Outreach'))
+const VoiceCalls = lazy(() => import('./components/VoiceCalls'))
+const Chat = lazy(() => import('./components/Chat'))
+const AITeam = lazy(() => import('./components/AITeam'))
+const HelpCenter = lazy(() => import('./components/HelpCenter'))
+const Proposals = lazy(() => import('./components/Proposals'))
+const LeadIntel = lazy(() => import('./components/LeadIntel'))
+const Meetings = lazy(() => import('./components/Meetings'))
+const ClientSuccess = lazy(() => import('./components/ClientSuccess'))
+const Autopilot = lazy(() => import('./components/Autopilot'))
+const ImageStudio = lazy(() => import('./components/studio/ImageStudio'))
+const VideoStudio = lazy(() => import('./components/studio/VideoStudio'))
+const Settings = lazy(() => import('./components/Settings'))
+const Billing = lazy(() => import('./components/Billing'))
+const Connections = lazy(() => import('./components/Connections'))
+const AdminPanel = lazy(() => import('./components/admin/AdminPanel'))
+const Login = lazy(() => import('./components/auth/Login'))
+const Register = lazy(() => import('./components/auth/Register'))
+const Onboarding = lazy(() => import('./components/auth/Onboarding'))
 import ProtectedRoute from './components/auth/ProtectedRoute'
 import { ThemeProvider } from './context/ThemeContext'
 import { AuthProvider } from './context/AuthContext'
@@ -77,7 +77,8 @@ function App() {
       <AuthProvider>
         <SidebarProvider>
           <Router>
-            <Routes>
+            <Suspense fallback={<div className="flex min-h-[50vh] items-center justify-center text-sm text-gray-500" role="status" aria-live="polite">Loading page...</div>}>
+              <Routes>
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
               <Route path="/onboarding" element={<ProtectedRoute><Onboarding /></ProtectedRoute>} />
@@ -117,7 +118,8 @@ function App() {
 
               {/* Catch-all redirect to Home for any placeholder paths */}
               <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
+              </Routes>
+            </Suspense>
           </Router>
         </SidebarProvider>
       </AuthProvider>
