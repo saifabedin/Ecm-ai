@@ -54,8 +54,6 @@ function createEngineJobDispatcher({
       return {
         job_id,
         status: 'queued',
-        webhook_url: dispatched.webhook_url,
-        n8n_response: dispatched.n8n_response,
       };
     } catch (error) {
       try {
