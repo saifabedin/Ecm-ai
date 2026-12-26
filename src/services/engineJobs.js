@@ -2,7 +2,7 @@
 
 const { v4: uuidv4 } = require('uuid');
 const { query } = require('../config/db');
-const { triggerWorkflow, WEBHOOK_MAP } = require('../utils/n8n');
+const { triggerWorkflow, resolveWebhookUrl, WEBHOOK_MAP } = require('../utils/n8n');
 const logger = require('../utils/logger');
 
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -12,6 +12,7 @@ function createEngineJobDispatcher({
   triggerFn = triggerWorkflow,
   createJobId = uuidv4,
   loggerInstance = logger,
+  getCallbackSecret = () => process.env.N8N_CALLBACK_SECRET,
 } = {}) {
   return async function dispatchEngineJob({ slug, brand_id, payload = {}, initiated_by = null } = {}) {
     if (typeof brand_id !== 'string' || !UUID_V4_RE.test(brand_id)) {
@@ -22,6 +23,13 @@ function createEngineJobDispatcher({
     }
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
       throw new TypeError('Engine job payload must be a JSON object');
+    }
+
+    // Require a valid webhook target and callback secret before creating a job.
+    resolveWebhookUrl(slug);
+    const callbackSecret = getCallbackSecret();
+    if (typeof callbackSecret !== 'string' || callbackSecret.trim().length < 32) {
+      throw new Error('N8N_CALLBACK_SECRET must contain at least 32 characters before dispatch');
     }
 
     const job_id = createJobId();
