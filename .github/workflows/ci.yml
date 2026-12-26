@@ -111,3 +111,12 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - run: docker build -t ecm-ai-backend:ci .
+      - name: Verify legacy worker fails closed in production image
+        run: |
+          set +e
+          output=$(docker run --rm -e ECM_ENABLE_LEGACY_BULLMQ_WORKER=false ecm-ai-backend:ci node backend/queues/worker.cjs 2>&1)
+          status=$?
+          set -e
+          test "$status" -ne 0
+          echo "$output" | grep -q 'LEGACY_BULLMQ_WORKER_QUARANTINED'
+
