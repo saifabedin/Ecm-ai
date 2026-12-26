@@ -98,6 +98,7 @@ test('Meta Login for Business URL uses authorization code, config ID and opaque 
   assert.equal(url.searchParams.get('config_id'), config.loginConfigId);
   assert.equal(url.searchParams.get('redirect_uri'), config.redirectUri);
   assert.equal(url.searchParams.get('response_type'), 'code');
+  assert.equal(url.searchParams.get('override_default_response_type'), 'true');
   assert.equal(url.searchParams.get('state'), 'opaque-state-value');
   assert.equal(url.toString().includes(config.appSecret), false);
 });
