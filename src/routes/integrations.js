@@ -4,7 +4,7 @@ const { Router } = require('express');
 const crypto = require('node:crypto');
 const rateLimit = require('express-rate-limit');
 const { pool, query } = require('../config/db');
-const { authenticateJWT } = require('../middleware/auth');
+const { authenticateJWT, requireAdmin } = require('../middleware/auth');
 const { requireBrandId, verifyBrandOwnership } = require('../middleware/brandId');
 const { createError } = require('../utils/response');
 const {
@@ -345,7 +345,7 @@ router.get('/meta/callback', async (req, res) => {
 
 router.use(authenticateJWT, requireBrandId, verifyBrandOwnership);
 
-router.post('/meta/start', metaOAuthStartLimiter, async (req, res, next) => {
+router.post('/meta/start', metaOAuthStartLimiter, requireAdmin, async (req, res, next) => {
   let config;
   try { config = getMetaConfig(); } catch {
     return next(createError('META_OAUTH_NOT_CONFIGURED', 'Meta OAuth is not configured yet', 503));
@@ -422,7 +422,7 @@ router.get('/meta/assets', async (req, res, next) => {
   }
 });
 
-router.put('/meta/assets', async (req, res, next) => {
+router.put('/meta/assets', requireAdmin, async (req, res, next) => {
   const { connection_id, asset_ids } = req.body || {};
   if (typeof connection_id !== 'string' ||
       !Array.isArray(asset_ids) || asset_ids.length > MAX_SELECTED_ASSETS ||
@@ -531,7 +531,7 @@ router.get('/meta/insights', async (req, res, next) => {
 
 // Disconnect removes the tenant's stored token and selected assets. The customer
 // can separately remove ECM-AI from Meta Business Integrations to revoke consent.
-router.delete('/meta/connections/:connectionId', async (req, res, next) => {
+router.delete('/meta/connections/:connectionId', requireAdmin, async (req, res, next) => {
   const connectionId = req.params.connectionId;
   if (typeof connectionId !== 'string' || !/^[0-9a-f-]{36}$/i.test(connectionId)) {
     return next(createError('VALIDATION_ERROR', 'A valid connection ID is required', 400));
