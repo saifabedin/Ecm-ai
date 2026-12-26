@@ -12,6 +12,7 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env'
 const { createDatabasePool } = require('../../backend/db/postgres.cjs');
 const { runMigrationRegistry } = require('../../backend/db/migration-registry.cjs');
 const { assertExistingColumnTypes, assertExistingConstraintContract } = require('../../backend/db/schema-contract.cjs');
+const { steps: oauthIntegrationSteps } = require('../../backend/db/oauth-migrations.cjs');
 
 
 // ─── Migration Steps ──────────────────────────────────────────────────────────
@@ -296,6 +297,7 @@ async function migrate() {
     await assertExistingConstraintContract(client);
     const result = await runMigrationRegistry(client, [
       { family: 'uuid-brand', version: 1, name: 'uuid-brand-baseline', steps },
+      { family: 'oauth-integrations', version: 1, name: 'tenant-scoped-oauth-integrations', steps: oauthIntegrationSteps },
     ], (step) => {
       process.stdout.write(`  ⏳  ${step.name} ... `);
     });
