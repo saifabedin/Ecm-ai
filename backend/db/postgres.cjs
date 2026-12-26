@@ -64,13 +64,23 @@ function resolveDatabaseConfig({
     ? false
     : { rejectUnauthorized: true };
 
+  const max = overrides.max ?? (purpose === 'migration' || purpose === 'seed' ? 1 : 5);
+  const idleTimeoutMillis = overrides.idleTimeoutMillis ?? 10000;
+  const connectionTimeoutMillis = overrides.connectionTimeoutMillis ?? (purpose === 'runtime' ? 5000 : 10000);
+  if (!Number.isSafeInteger(max) || max < 1 || max > 100) {
+    throw new Error('Database pool max must be an integer between 1 and 100');
+  }
+  if (!Number.isSafeInteger(idleTimeoutMillis) || idleTimeoutMillis < 0 ||
+      !Number.isSafeInteger(connectionTimeoutMillis) || connectionTimeoutMillis < 1) {
+    throw new Error('Database pool timeouts must be valid non-negative/positive integers');
+  }
+
   return {
     connectionString,
     ssl,
-    max: overrides.max ?? (purpose === 'migration' || purpose === 'seed' ? 1 : 5),
-    idleTimeoutMillis: overrides.idleTimeoutMillis ?? 10000,
-    connectionTimeoutMillis: overrides.connectionTimeoutMillis ?? (purpose === 'runtime' ? 5000 : 10000),
-    ...overrides,
+    max,
+    idleTimeoutMillis,
+    connectionTimeoutMillis,
   };
 }
 
