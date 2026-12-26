@@ -260,9 +260,11 @@ function normalizeMetaAccount(account) {
   };
 }
 
-function buildFrontendResultUrl(config, status) {
-  const url = new URL('/#/connections', config.frontendUrl);
-  url.searchParams.set('meta', status);
+function buildFrontendResultUrl(config, status, reason) {
+  const url = new URL(config.frontendUrl);
+  const params = new URLSearchParams({ meta: status });
+  if (reason) params.set('reason', reason);
+  url.hash = '/connections?' + params.toString();
   return url.toString();
 }
 
