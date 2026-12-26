@@ -3,7 +3,8 @@ const { join } = require('path');
 
 dotenv.config({ path: join(__dirname, '../.env') });
 
-const pool = require('./client.cjs');
+const { createDatabasePool } = require('./postgres.cjs');
+const pool = createDatabasePool({ purpose: 'migration' });
 const { hasCompatibleSharedMemorySchema } = require('./schema-guard.cjs');
 
 async function migrateSharedMemory(poolOverride = pool) {
