@@ -1,6 +1,7 @@
 'use strict';
 
 const { Router } = require('express');
+const rateLimit = require('express-rate-limit');
 const { pool, query } = require('../config/db');
 const { authenticateJWT } = require('../middleware/auth');
 const { requireBrandId, verifyBrandOwnership } = require('../middleware/brandId');
@@ -29,6 +30,13 @@ const {
 const router = Router();
 const STATE_TTL_MS = 10 * 60 * 1000;
 const MAX_SELECTED_ASSETS = 100;
+const metaOAuthStartLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error_code: 'META_OAUTH_RATE_LIMIT', message: 'Too many Meta connection attempts. Please try again later.' },
+});
 
 function metaConfigOrNull() {
   try {
@@ -246,7 +254,7 @@ router.get('/meta/callback', async (req, res) => {
 
 router.use(authenticateJWT, requireBrandId, verifyBrandOwnership);
 
-router.post('/meta/start', async (req, res, next) => {
+router.post('/meta/start', metaOAuthStartLimiter, async (req, res, next) => {
   let config;
   try { config = getMetaConfig(); } catch {
     return next(createError('META_OAUTH_NOT_CONFIGURED', 'Meta OAuth is not configured yet', 503));
@@ -365,6 +373,9 @@ router.get('/meta/campaigns', async (req, res, next) => {
   try {
     const row = await getConnectionAndToken(req.brand_id, accountId);
     if (!row) return next(createError('META_ACCOUNT_NOT_SELECTED', 'Select this ad account before reading campaigns', 404));
+    if (row.connection_status !== 'connected' || (row.token_expires_at && new Date(row.token_expires_at).getTime() <= Date.now())) {
+      return next(createError('META_REAUTH_REQUIRED', 'Reconnect Meta before reading campaigns', 401));
+    }
     const config = getMetaConfig();
     const token = decryptAccessToken({
       ciphertext: row.access_token_ciphertext,
@@ -400,6 +411,9 @@ router.get('/meta/insights', async (req, res, next) => {
   try {
     const row = await getConnectionAndToken(req.brand_id, accountId);
     if (!row) return next(createError('META_ACCOUNT_NOT_SELECTED', 'Select this ad account before reading insights', 404));
+    if (row.connection_status !== 'connected' || (row.token_expires_at && new Date(row.token_expires_at).getTime() <= Date.now())) {
+      return next(createError('META_REAUTH_REQUIRED', 'Reconnect Meta before reading insights', 401));
+    }
     const config = getMetaConfig();
     const token = decryptAccessToken({
       ciphertext: row.access_token_ciphertext,
@@ -415,6 +429,15 @@ router.get('/meta/insights', async (req, res, next) => {
     });
     return res.json({ success: true, account_id: accountId, date_preset: datePreset, insights: Array.isArray(data.data) ? data.data : [] });
   } catch (error) {
+    if (error.status === 401 || error.status === 403) {
+      await query(
+        `UPDATE oauth_connections SET status = 'reauthorization_required', updated_at = NOW()
+         WHERE brand_id = $1 AND provider = 'meta' AND id = (
+           SELECT connection_id FROM oauth_assets WHERE brand_id = $1 AND provider_asset_id = $2
+         )`,
+        [req.brand_id, accountId]
+      ).catch(() => {});
+    }
     return next(createError('META_INSIGHTS_FAILED', 'Meta insights could not be loaded; reconnect the account if authorization expired', error.status || 502));
   }
 });
