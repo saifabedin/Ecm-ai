@@ -90,6 +90,16 @@ const steps = [
     sql: 'CREATE INDEX IF NOT EXISTS idx_oauth_audit_brand_created ON oauth_audit_events(brand_id, created_at DESC)',
   },
   {
+    name: 'grant OAuth table access to the configured runtime role',
+    sql: `DO $ BEGIN
+      IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ecm_ai_runtime') THEN
+        EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+          public.oauth_states, public.oauth_connections, public.oauth_assets, public.oauth_audit_events
+          TO ecm_ai_runtime';
+      END IF;
+    END $`,
+  },
+  {
     name: 'create oauth updated_at trigger',
     sql: `DO $$ BEGIN
       IF NOT EXISTS (
