@@ -35,7 +35,7 @@ Findings:
 
 ### Required safe resolution
 
-Do not perform an automatic `tenant_id` to `brand_id` cast or copy. First define an explicit, authenticated mapping from the JWT-derived `brand_id` to the worker job payload and carry that immutable context through every DB, agent, memory, log, and vault call. Then migrate each query to the canonical schema and add integration tests that prove cross-brand isolation. Until that work is complete, keep the legacy worker quarantined from the active API path.
+Do not perform an automatic `tenant_id` to `brand_id` cast or copy. First define an explicit, authenticated mapping from the JWT-derived `brand_id` to the worker job payload and carry that immutable context through every DB, agent, memory, log, and vault call. Then migrate each query to the canonical schema and add integration tests that prove cross-brand isolation. Until that work is complete, the worker now fails closed unless `ECM_ENABLE_LEGACY_BULLMQ_WORKER=true` is explicitly set. `.env.example` keeps this flag false, and `tests/legacy-worker-quarantine.test.cjs` verifies the default fail-closed behavior. Do not enable it against the active UUID-brand database.
 
 ## Automation provider replacement
 
@@ -84,8 +84,8 @@ Official reference:
 ## Next implementation sequence
 
 1. Keep P1 unmerged.
-2. Quarantine the legacy BullMQ worker until its tenant identity and DB schema are migrated deliberately.
-3. Verify the provider-neutral adapter with the full GitHub Actions suite and inspect exact-head results.
+2. Keep the legacy BullMQ worker quarantined until its tenant identity and DB schema are migrated deliberately.
+3. Verify the provider-neutral adapter and worker quarantine with the full GitHub Actions suite and inspect exact-head results.
 4. Use Activepieces Cloud for a small proof-of-concept flow first; do not claim all engines work until each required flow has been rebuilt and exercised end-to-end.
 5. Add provider-specific integration tests using a local HTTP mock; do not require an external account or deploy for CI.
 6. Only after the worker blocker, provider adapter, and regression tests are complete, perform final P1 review.
