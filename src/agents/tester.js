@@ -105,8 +105,8 @@ async function testAllEngines(brand_id) {
 async function validateJob(job_id, brand_id) {
   const result = await query(
     `SELECT job_id, brand_id, engine_slug, status, error
-     FROM engine_jobs WHERE job_id = $1`,
-    [job_id]
+     FROM engine_jobs WHERE job_id = $1 AND brand_id = $2`,
+    [job_id, brand_id]
   );
 
   if (!result.rows.length) {
@@ -116,9 +116,6 @@ async function validateJob(job_id, brand_id) {
   const job = result.rows[0];
   const failures = [];
 
-  if (job.brand_id !== brand_id) {
-    failures.push(`brand_id mismatch — job belongs to different brand`);
-  }
   if (job.status === 'failed') {
     failures.push(`Job status is "failed": ${job.error || 'no error message'}`);
   }
