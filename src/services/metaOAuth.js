@@ -107,6 +107,29 @@ function decryptAccessToken(encrypted, key) {
   ]).toString('utf8');
 }
 
+function verifyMetaSignedRequest(signedRequest, appSecret) {
+  if (typeof signedRequest !== 'string' || signedRequest.length > 8192 ||
+      typeof appSecret !== 'string' || !appSecret) {
+    throw new Error('Invalid Meta signed request');
+  }
+  const parts = signedRequest.split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) throw new Error('Invalid Meta signed request');
+  let signature;
+  let payload;
+  try {
+    signature = Buffer.from(parts[0], 'base64url');
+    payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+  } catch {
+    throw new Error('Invalid Meta signed request');
+  }
+  const expected = crypto.createHmac('sha256', appSecret).update(parts[1], 'utf8').digest();
+  if (signature.length !== expected.length || !crypto.timingSafeEqual(signature, expected) ||
+      payload?.algorithm !== 'HMAC-SHA256' || !payload.user_id) {
+    throw new Error('Invalid Meta signed request');
+  }
+  return { userId: String(payload.user_id) };
+}
+
 function createAppSecretProof(accessToken, appSecret) {
   return crypto.createHmac('sha256', appSecret).update(accessToken, 'utf8').digest('hex');
 }
@@ -291,6 +314,7 @@ module.exports = {
   encryptAccessToken,
   decryptAccessToken,
   createAppSecretProof,
+  verifyMetaSignedRequest,
   buildMetaAuthorizationUrl,
   graphError,
   createMetaClient,
