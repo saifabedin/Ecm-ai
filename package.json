@@ -7,8 +7,8 @@
     "start": "node server.js",
     "start:worker": "node backend/queues/worker.cjs",
     "start:mcp": "node backend/mcp/server.cjs",
-    "dev": "nodemon server.js",
-    "dev:worker": "nodemon backend/queues/worker.cjs",
+    "dev": "node --watch server.js",
+    "dev:worker": "node --watch backend/queues/worker.cjs",
     "migrate": "node src/database/migrate.js",
     "db:verify-schema": "node src/database/verify-schema.js",
     "migrate:saas": "node backend/db/migrate-saas.cjs",
@@ -52,8 +52,6 @@
     "winston": "^3.17.0"
   },
   "devDependencies": {
-    "nodemon": "^3.1.14",
-    "@hyperframes/producer": "0.10.60",
     "bullmq": "^6.9.2",
     "ioredis": "5.10.1"
   }
