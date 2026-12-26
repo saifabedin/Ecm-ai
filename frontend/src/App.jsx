@@ -36,6 +36,7 @@ const Connections = lazy(() => import('./components/Connections'))
 const AdminPanel = lazy(() => import('./components/admin/AdminPanel'))
 const Login = lazy(() => import('./components/auth/Login'))
 const Register = lazy(() => import('./components/auth/Register'))
+const DataDeletionStatus = lazy(() => import('./components/PrivacyDataDeletion'))
 const Onboarding = lazy(() => import('./components/auth/Onboarding'))
 import ProtectedRoute from './components/auth/ProtectedRoute'
 import { ThemeProvider } from './context/ThemeContext'
@@ -81,6 +82,7 @@ function App() {
               <Routes>
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
+              <Route path="/privacy/data-deletion" element={<DataDeletionStatus />} />
               <Route path="/onboarding" element={<ProtectedRoute><Onboarding /></ProtectedRoute>} />
               <Route path="/" element={<ProtectedRoute><Layout><Dashboard /></Layout></ProtectedRoute>} />
               <Route path="/content/discover" element={<ProtectedRoute><Layout><Discover /></Layout></ProtectedRoute>} />
