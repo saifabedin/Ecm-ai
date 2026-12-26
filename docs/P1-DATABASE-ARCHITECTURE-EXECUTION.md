@@ -45,3 +45,20 @@ The worker and API run as separate processes under PM2/Compose; they cannot shar
 - No production migration, production DB mutation, deployment, or infrastructure provisioning is performed in P1.
 - The old AWS Ubuntu runtime was deleted and is out of scope. Historical environment values and historical DB target are unknown; no reconstruction is claimed.
 - The 37 synthetic memory/test rows deleted in P0 must not be restored or reassigned.
+
+
+## Additional P1 implementation
+
+6. Added the authoritative `public.schema_migrations` ledger with independent, ordered schema families (`uuid-brand` and `shared-memory`), SHA-256 checksums, immutable applied versions, transaction-scoped advisory locking, and per-version rollback.
+7. Registered the active UUID-brand baseline as family `uuid-brand` version 1.
+8. Refactored the shared-memory migration into family `shared-memory` version 1; removed its standalone transaction runner and corrected its tenant constraint DO block.
+9. Quarantined old integer-tenant migration CLIs behind `NODE_ENV=development`, `ALLOW_LEGACY_INTEGER_MIGRATIONS=true`, and a loopback-only database target. They cannot be run against remote production.
+10. Added a schema drift contract covering core identity/data columns, PostgreSQL types/nullability, required indexes, tenant check constraints, foreign keys and reference uniqueness. `npm run db:verify-schema` verifies it.
+11. CI now uses a pgvector-enabled disposable PostgreSQL service, runs both migration families twice, and verifies the schema contract after each pass.
+12. Added unit and disposable-PostgreSQL integration coverage for URL/TLS resolution, legacy migration quarantine, registry ordering/checksum immutability, idempotency, rollback, and schema drift.
+
+## Current P1 verification
+
+- An earlier branch run had one assertion left over from the pre-registry shared-memory migration; it was replaced with an assertion for the central registry.
+- The latest exact-head CI must pass all jobs after the schema contract and pgvector workflow changes before this P1 batch is accepted.
+- P1 remains in progress until CI verifies both schema families and drift checks, followed by final review of all migration entrypoints and ownership boundaries.
