@@ -1,7 +1,6 @@
 'use strict';
 
 const { Router } = require('express');
-const crypto = require('node:crypto');
 const { pool, query } = require('../config/db');
 const { authenticateJWT } = require('../middleware/auth');
 const { requireBrandId, verifyBrandOwnership } = require('../middleware/brandId');
@@ -257,7 +256,7 @@ router.post('/meta/start', async (req, res, next) => {
     );
     setStateCookie(res, state, config);
     return res.json({ success: true, authorization_url: buildMetaAuthorizationUrl(config, state) });
-  } catch (error) {
+  } catch {
     return next(createError('META_OAUTH_START_FAILED', 'Meta authorization could not be started', 500));
   }
 });
