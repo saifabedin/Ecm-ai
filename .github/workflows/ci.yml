@@ -39,7 +39,7 @@ jobs:
       JWT_SECRET: ci-only-test-secret-do-not-use-in-production
     services:
       postgres:
-        image: postgres:16-alpine
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -66,8 +66,10 @@ jobs:
           cache: "npm"
       - run: npm ci
       - run: npm run migrate
-      # Re-run against the same disposable PostgreSQL database to verify idempotency.
+      - run: npm run migrate:shared-memory
+      # Re-run both migration families to verify ledger-backed idempotency.
       - run: npm run migrate
+      - run: npm run migrate:shared-memory
       - run: node --test --test-timeout=30000 'tests/**/*.test.cjs' 'src/**/*.test.js'
 
   build:
