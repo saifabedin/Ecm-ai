@@ -1,23 +1,10 @@
-const { Pool } = require('pg');
 const logger = require('../utils/logger');
+const { createDatabasePool } = require('../../backend/db/postgres.cjs');
 
-if (!process.env.DATABASE_URL) {
-  logger.error('DATABASE_URL is not set. Neon connection will fail.');
-}
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: process.env.DB_SSL === 'true' || (process.env.NODE_ENV === 'production' && process.env.DB_SSL !== 'false')
-    ? { rejectUnauthorized: false }
-    : false,
-  // Neon serverless: keep connections minimal
-  max: 5,
-  idleTimeoutMillis: 10000,
-  connectionTimeoutMillis: 5000
-});
+const pool = createDatabasePool({ purpose: 'runtime' });
 
 pool.on('error', (err) => {
-  logger.error('Unexpected Neon pool error', { error: err.message });
+  logger.error('Unexpected PostgreSQL pool error', { error: err.message });
 });
 
 /**
@@ -27,8 +14,7 @@ pool.on('error', (err) => {
 async function query(sql, params = []) {
   const client = await pool.connect();
   try {
-    const result = await client.query(sql, params);
-    return result;
+    return await client.query(sql, params);
   } finally {
     client.release();
   }
@@ -48,7 +34,11 @@ async function transaction(queries) {
     await client.query('COMMIT');
     return results;
   } catch (err) {
-    await client.query('ROLLBACK');
+    try {
+      await client.query('ROLLBACK');
+    } catch (rollbackError) {
+      err.rollbackError = rollbackError;
+    }
     throw err;
   } finally {
     client.release();
