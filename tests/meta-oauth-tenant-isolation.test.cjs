@@ -30,8 +30,14 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
       [brandB, `oauth-b-${brandB}@example.test`]
     )).rows[0].user_id;
 
+    const userMember = (await client.query(
+      "INSERT INTO users (brand_id, email, password_hash, role) VALUES ($1, $2, 'test-only', 'member') RETURNING user_id",
+      [brandA, `oauth-member-${brandA}@example.test`]
+    )).rows[0].user_id;
+
     const tokenA = jwt.sign({ user_id: userA, brand_id: brandA, role: 'admin' }, process.env.JWT_SECRET);
     const tokenB = jwt.sign({ user_id: userB, brand_id: brandB, role: 'admin' }, process.env.JWT_SECRET);
+    const memberToken = jwt.sign({ user_id: userMember, brand_id: brandA, role: 'member' }, process.env.JWT_SECRET);
     const encrypted = {
       ciphertext: Buffer.from('ciphertext-test-only'),
       iv: Buffer.alloc(12, 1),
@@ -102,6 +108,23 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
       body: JSON.stringify({ connection_id: connectionB, asset_ids: ['act_20002'] }),
     });
     assert.equal(crossTenantSelection.status, 404);
+
+    const memberSelection = await fetch(base + '/meta/assets', {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${memberToken}`,
+        'x-brand-id': brandA,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ connection_id: connectionA, asset_ids: [] }),
+    });
+    assert.equal(memberSelection.status, 403);
+
+    const memberDisconnect = await fetch(base + `/meta/connections/${connectionA}`, {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${memberToken}`, 'x-brand-id': brandA },
+    });
+    assert.equal(memberDisconnect.status, 403);
 
     const crossTenantDelete = await fetch(base + `/meta/connections/${connectionB}`, {
       method: 'DELETE',
