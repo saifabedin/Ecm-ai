@@ -55,6 +55,14 @@ const CORE_CONTRACT = {
   },
 };
 
+const ADDITIVE_COLUMNS = new Set([
+  'brands.business_name',
+  'brands.niche',
+  'brands.whatsapp_number',
+  'brands.cal_link',
+  'brands.onboarding_complete',
+]);
+
 const REQUIRED_INDEXES = [
   'idx_users_brand_id',
   'idx_engine_jobs_brand_id',
@@ -138,8 +146,12 @@ async function assertExistingColumnTypes(client, tables = Object.keys(CORE_CONTR
     const expectedColumns = CORE_CONTRACT[table] || {};
     for (const [columnName, expected] of Object.entries(expectedColumns)) {
       const column = actual.get(table + '.' + columnName);
-      // Missing additive columns are left for the ordered migration steps.
-      if (!column) continue;
+      if (!column) {
+        if (!ADDITIVE_COLUMNS.has(table + '.' + columnName)) {
+          errors.push('Missing required existing column ' + table + '.' + columnName);
+        }
+        continue;
+      }
       if (column.data_type !== expected[0] || column.udt_name !== expected[1] ||
           (column.is_nullable === 'YES' && expected[2] === 'NO')) {
         errors.push('Existing schema drift at ' + table + '.' + columnName);
@@ -213,6 +225,7 @@ async function assertDatabaseSchemaContract(client) {
 
 module.exports = {
   CORE_CONTRACT,
+  ADDITIVE_COLUMNS,
   REQUIRED_INDEXES,
   REQUIRED_CONSTRAINTS,
   REQUIRED_DEFINITIONS,
