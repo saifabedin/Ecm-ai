@@ -11,7 +11,7 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env'
 
 const { createDatabasePool } = require('../../backend/db/postgres.cjs');
 const { runMigrationRegistry } = require('../../backend/db/migration-registry.cjs');
-const { assertExistingColumnTypes } = require('../../backend/db/schema-contract.cjs');
+const { assertExistingColumnTypes, assertExistingConstraintContract } = require('../../backend/db/schema-contract.cjs');
 
 
 // ─── Migration Steps ──────────────────────────────────────────────────────────
@@ -293,6 +293,7 @@ async function migrate() {
     // Validate existing identity tables before any DDL.
     await assertCompatibleSchema(client);
     await assertExistingColumnTypes(client);
+    await assertExistingConstraintContract(client);
     const result = await runMigrationRegistry(client, [
       { family: 'uuid-brand', version: 1, name: 'uuid-brand-baseline', steps },
     ], (step) => {
