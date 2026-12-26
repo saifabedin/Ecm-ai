@@ -413,7 +413,7 @@ router.put('/meta/assets', async (req, res, next) => {
   const { connection_id, asset_ids } = req.body || {};
   if (typeof connection_id !== 'string' ||
       !Array.isArray(asset_ids) || asset_ids.length > MAX_SELECTED_ASSETS ||
-      asset_ids.some(id => typeof id !== 'string' || !/^act_\\d+$/.test(id)) ||
+      asset_ids.some(id => typeof id !== 'string' || !/^act_\d+$/.test(id)) ||
       new Set(asset_ids).size !== asset_ids.length) {
     return next(createError('VALIDATION_ERROR', 'A connection_id and up to 100 unique ad-account IDs are required', 400));
   }
@@ -449,7 +449,7 @@ router.put('/meta/assets', async (req, res, next) => {
 
 router.get('/meta/campaigns', async (req, res, next) => {
   const accountId = typeof req.query.account_id === 'string' ? req.query.account_id : '';
-  if (!/^act_\\d+$/.test(accountId)) return next(createError('VALIDATION_ERROR', 'A valid selected account_id is required', 400));
+  if (!/^act_\d+$/.test(accountId)) return next(createError('VALIDATION_ERROR', 'A valid selected account_id is required', 400));
   try {
     const row = await getConnectionAndToken(req.brand_id, accountId);
     if (!row) return next(createError('META_ACCOUNT_NOT_SELECTED', 'Select this ad account before reading campaigns', 404));
@@ -485,7 +485,7 @@ router.get('/meta/campaigns', async (req, res, next) => {
 router.get('/meta/insights', async (req, res, next) => {
   const accountId = typeof req.query.account_id === 'string' ? req.query.account_id : '';
   const datePreset = typeof req.query.date_preset === 'string' ? req.query.date_preset : 'last_7d';
-  if (!/^act_\\d+$/.test(accountId) || !META_ALLOWED_DATE_PRESETS.has(datePreset)) {
+  if (!/^act_\d+$/.test(accountId) || !META_ALLOWED_DATE_PRESETS.has(datePreset)) {
     return next(createError('VALIDATION_ERROR', 'A valid selected account_id and supported date_preset are required', 400));
   }
   try {
