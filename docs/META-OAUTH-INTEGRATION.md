@@ -59,6 +59,8 @@ The staging dashboard origin must also be present in `ALLOWED_ORIGINS`. Do not p
 
 Meta's documentation states that permissions without Advanced Access are generally limited to app-role users. Before onboarding customers outside app roles, request Advanced Access/App Review for the permissions the app actually uses and provide reviewer steps and screen recordings. Start with read-only permissions; request write permissions only when a separately reviewed campaign-management feature is ready.
 
+Because ECM-AI is intended to connect assets owned by other businesses, verify the app-owning business as a Meta Tech Provider where Meta requires it. Tech Provider verification is separate from App Review/Advanced Access; a business-claimed app may otherwise be restricted to its own business or app-role users.
+
 Before production:
 - Publish Privacy Policy, Terms, data deletion instructions, and a verified support contact.
 - Configure the implemented callbacks in Meta App Dashboard: `/api/integrations/meta/deauthorize` and `/api/integrations/meta/data-deletion`; test them with Meta's test users.
