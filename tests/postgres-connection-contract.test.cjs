@@ -68,11 +68,19 @@ test('remote production databases cannot disable TLS verification', () => {
   assert.throws(() => resolveDatabaseConfig({
     purpose: 'runtime',
     env: { NODE_ENV: 'production', DATABASE_URL: 'postgresql://db.example/ecm', DB_SSL: 'false' },
-  }), /only allowed for loopback databases or NODE_ENV=test/);
+  }), /only allowed for loopback databases/);
+});
+
+test('test processes also cannot disable TLS for a remote database', () => {
+  assert.throws(() => resolveDatabaseConfig({
+    purpose: 'runtime',
+    env: { NODE_ENV: 'test', DATABASE_URL: 'postgresql://db.example/ecm', DB_SSL: 'false' },
+  }), /only allowed for loopback databases/);
 });
 
 test('invalid URLs and unsupported connection purposes fail closed', () => {
   assert.throws(() => resolveDatabaseConfig({ purpose: 'runtime', env: { DATABASE_URL: 'not-a-url' } }), /Database connection URL is invalid/);
+  assert.throws(() => resolveDatabaseConfig({ purpose: 'runtime', env: { DATABASE_URL: 'https://db.example/ecm' } }), /must use PostgreSQL protocol/);
   assert.throws(() => resolveDatabaseConfig({ purpose: 'admin', env: localTestEnv }), /Unsupported database connection purpose/);
 });
 
