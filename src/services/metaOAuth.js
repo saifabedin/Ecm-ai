@@ -10,7 +10,7 @@ const META_ALLOWED_DATE_PRESETS = new Set(['today', 'yesterday', 'last_7d', 'las
 function getMetaConfig(env = process.env) {
   const enabled = env.META_OAUTH_ENABLED === 'true';
   const version = env.META_GRAPH_API_VERSION || 'v27.0';
-  if (!/^v\\d+\\.\\d+$/.test(version)) throw new Error('META_GRAPH_API_VERSION must look like v27.0');
+  if (!/^v\d+\.\d+$/.test(version)) throw new Error('META_GRAPH_API_VERSION must look like v27.0');
 
   const redirectUri = env.META_OAUTH_REDIRECT_URI || '';
   const frontendUrl = env.OAUTH_FRONTEND_URL || '';
@@ -38,7 +38,7 @@ function getMetaConfig(env = process.env) {
       frontend.username || frontend.password || frontend.hash ||
       redirect.pathname !== '/api/integrations/meta/callback' ||
       frontend.pathname !== '/' || !allowedOrigins.has(frontend.origin) ||
-      !/^\\d+$/.test(env.META_APP_ID)) {
+      !/^\d+$/.test(env.META_APP_ID)) {
     throw new Error('Meta OAuth URLs, app ID or frontend origin are invalid');
   }
   return {
@@ -163,7 +163,7 @@ function createMetaClient(config, accessToken) {
   return {
     async get(path, params = {}) {
       try {
-        const response = await axios.get(baseURL + path.replace(/^\\/+/, ''), {
+        const response = await axios.get(baseURL + path.replace(/^\/+/, ''), {
           params: { ...params, access_token: accessToken, appsecret_proof: appsecretProof },
           timeout: 12000,
           maxRedirects: 0,
@@ -270,7 +270,7 @@ async function getMetaAdAccounts(config, accessToken) {
     const result = await client.get('/me/adaccounts', { fields, limit: 100, ...(after ? { after } : {}) });
     if (!Array.isArray(result?.data)) throw new Error('Meta ad-account response was invalid');
     accounts.push(...result.data.filter(account =>
-      typeof account.id === 'string' && /^act_\\d+$/.test(account.id) &&
+      typeof account.id === 'string' && /^act_\d+$/.test(account.id) &&
       typeof account.name === 'string'
     ));
     after = result.paging?.cursors?.after;
