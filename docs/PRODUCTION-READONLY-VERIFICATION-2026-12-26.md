@@ -121,3 +121,68 @@ The API's active routes/auth use `brand_id` UUID claims. The queue worker valida
 ### Updated decision
 
 P1's exact-head CI is green, and the API engine/command route middleware review is positive. **P1 remains blocked from merge and deployment** by the confirmed production identity-schema mismatch, migration-ledger incompatibility, unresolved API-to-worker identity mapping, unavailable runtime hosting configuration, and MCP placeholder implementation. No production DDL/DML, migration, deployment, or service configuration change was performed.
+
+---
+
+## Follow-up: actual Render deployment and production verification — 2026-12-27
+
+The original sections above record a historical inspection of the separate Neon project `winter-mud-56640157`. That project is **not** the database provisioned for the current Render deployment. The application was subsequently provisioned against a new, dedicated Neon project. Do not conflate the two projects.
+
+### Current deployed infrastructure
+
+- Render API: `ecm-ai-api` — `https://ecm-ai-api.onrender.com`, Free plan, Singapore.
+- Render dashboard: `ecm-ai-dashboard` — `https://ecm-ai-dashboard.onrender.com`, Free plan, Singapore.
+- API deployed commit: `baf3b76fa4df131733327be5aa345a1a8997bd5a` (PR #9).
+- Dashboard deployed commit: `bf150d80563e9d36310062bc32cddb788c43b240` (PR #12).
+- Neon project: `ECM-AI-Production`, project ID `muddy-pine-56407159`, PostgreSQL 17, Singapore region, database `ecm_ai`.
+- Runtime DB role: `ecm_ai_runtime`. Read-only role metadata checks found no elevated role flags and no CREATE privilege on the public schema/database.
+- The canonical UUID-brand schema, indexes, constraints, extensions and migration registry were checked against the runtime role. No missing contract items were found. Application tables were empty at the time of verification.
+- Upstash Redis: `ecmairedis`, Singapore; TLS connection and `PING -> PONG` verified.
+
+No credentials or secret values are recorded in this document.
+
+### Production smoke checks
+
+GitHub Actions run 52008640639 (temporary verification branch) passed:
+
+- `GET /health`: HTTP 200 and `status=ok`.
+- Invalid/empty `POST /api/auth/login`: expected HTTP 400 validation response; no account or database row was created.
+- CORS preflight from the deployed dashboard origin: allowed.
+- Dashboard root: HTTP 200 with HTML.
+- Dashboard entry JavaScript asset: HTTP 200.
+- Full CI on the same run: lint, syntax, disposable PostgreSQL/Redis migrations and schema checks, Node tests, frontend build, Docker build all passed.
+
+The live smoke workflow was run from a temporary feature branch and was not merged into the production CI workflow.
+
+### Frontend security and performance
+
+- Vite upgraded to 6.4.6.
+- React Router upgraded to 7.18.8.
+- Vulnerable transitive packages were updated with non-forced npm remediation.
+- CI `npm audit --json` returned **0 vulnerabilities** across 202 dependencies; Render's production build also reported 0 vulnerabilities.
+- Route-level lazy loading reduced the initial JavaScript entry from 647.69 KB to 216.19 KB (69.70 KB gzip). The previous >500 KB chunk warning no longer appears.
+- Dashboard production deployment is live on the PR #12 merge commit.
+
+### API rate-limit corrections
+
+- `/health` is excluded from the global API rate limiter. This addresses the recorded Render health-check HTTP 429 event.
+- IP-based rate-limit keys use a validated `CF-Connecting-IP` value when present, falling back to the socket/request IP; brand-scoped engine limits remain brand-scoped.
+- Regression tests and full CI passed. The live health endpoint returned HTTP 200 after deployment.
+
+### Still blocked / intentionally disabled
+
+- `ENGINE_WEBHOOKS_JSON={}`: all 15 engine webhook URLs remain unconfigured. The API dispatcher and authenticated callback receiver are implemented and covered by local mock integration tests, but real external workflow definitions are not present in the repository.
+- Activepieces project currently contains one **disabled, validation-only** ECM-AI webhook test flow. It is not published. No app connections are configured. It must not be published as-is: it has no shared-secret authentication, no AI/business action, and no callback step.
+- The existing unrelated n8n Render service was not touched or reused.
+- Legacy BullMQ worker remains disabled (`ECM_ENABLE_LEGACY_BULLMQ_WORKER=false)); it still uses the old tenant-ID schema and is not safe to enable against the UUID-brand database.
+- MCP endpoint remains a fail-closed placeholder with no real MCP protocol tools; it is not a production-ready tool server.
+- No custom domain is configured in Render. The tested URLs are the Render subdomains. `FRONTEND_URL` still references `https://editorschoicemedia.in`; confirm domain intent/DNS before relying on generated email or onboarding links.
+- Render Free services sleep after idle periods and have no uptime guarantee.
+- Render's service metadata has auto-deploy enabled, but GitHub merges did not trigger deployments in this run. The API and dashboard were manually deployed and verified. The GitHub-to-Render auto-deploy webhook/integration remains to be investigated.
+
+### Scope and safety
+
+- No customer data was migrated or created in the live database during these checks.
+- All CI database writes were confined to disposable PostgreSQL/Redis service containers.
+- No paid plan upgrades were made.
+- No unrelated Render services or the historical Neon project were modified.
