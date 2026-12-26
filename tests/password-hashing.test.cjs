@@ -45,3 +45,11 @@ test('password verification rejects non-string inputs and unknown hash formats',
   assert.equal(await verifyPassword('password', null), false);
   assert.equal(await verifyPassword('password', 'unknown:format'), false);
 });
+
+
+test('legacy raw bcrypt rejects passwords exceeding its 72-byte limit', async () => {
+  const legacyPassword = 'C'.repeat(72);
+  const hash = await bcrypt.hash(legacyPassword, 12);
+  assert.equal(await verifyPassword(legacyPassword, hash), true);
+  assert.equal(await verifyPassword(legacyPassword + 'unverifiable-suffix', hash), false);
+});
