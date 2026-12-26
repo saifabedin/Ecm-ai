@@ -93,7 +93,7 @@ router.post('/engine-callback', async (req, res) => {
       job_id,
       status: currentStatus,
     });
-  } catch (dbError) {
+  } catch {
     return res.status(500).json({ error: 'CALLBACK_UPDATE_FAILED' });
   }
 });
