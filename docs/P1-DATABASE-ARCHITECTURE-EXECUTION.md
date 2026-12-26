@@ -72,3 +72,8 @@ The worker and API run as separate processes under PM2/Compose; they cannot shar
 - Added regression tests for these failure paths.
 
 The latest exact-head CI is the acceptance gate for this batch. P1 is not marked complete or merged until it finishes green and the final diff review passes.
+
+
+- Existing-table preflight now also validates primary keys, tenant/brand foreign keys, memory-reference uniqueness and existing tenant-sentinel checks before issuing DDL. Missing additive onboarding fields on `brands` remain explicitly allowed because the ordered migration adds them.
+- The legacy Galaxy/global graph migration was reduced to a no-DB fail-closed stub; the analytics migration remains blocked. Neither can open a database connection.
+- Exact-head CI run `51938323559` passed: 118 tests, 0 failures, 0 skipped; lint, syntax, frontend build and Docker build all green.
