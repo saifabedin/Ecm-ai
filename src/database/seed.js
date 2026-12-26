@@ -15,8 +15,8 @@
 
 require('dotenv').config({ path: require('path').resolve(__dirname, '../../../.env') });
 
-const { Pool } = require('pg');
 const crypto = require('crypto');
+const { createDatabasePool } = require('../../backend/db/postgres.cjs');
 
 const { assertLocalDbMutationAllowed } = require('../../backend/db/mutation-safety.cjs');
 assertLocalDbMutationAllowed('seed local development data', {
@@ -24,23 +24,12 @@ assertLocalDbMutationAllowed('seed local development data', {
   DATABASE_URL: process.env.NEON_DATABASE_URL || process.env.DATABASE_URL
 });
 
-const connString = process.env.NEON_DATABASE_URL || process.env.DATABASE_URL;
-if (!connString) {
-  console.error('[seed] FATAL: NEON_DATABASE_URL is not set.');
-  process.exit(1);
-}
-
 if (process.env.NODE_ENV === 'production') {
   console.error('[seed] FATAL: Refusing to seed a production database.');
   process.exit(1);
 }
 
-const pool = new Pool({
-  connectionString: connString,
-  ssl: { rejectUnauthorized: false },
-  max: 1,
-  connectionTimeoutMillis: 10000
-});
+const pool = createDatabasePool({ purpose: 'seed' });
 
 // ─── Fixed IDs (stable across re-seeds for local dev) ────────────────────────
 const TEST_BRAND_ID = '00000000-0000-4000-a000-000000000001';
