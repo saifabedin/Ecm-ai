@@ -232,7 +232,7 @@ test('legacy scrypt seed credentials are accepted and upgraded to bcrypt', async
   assert.equal(login.status, 200);
 
   const stored = await pool.query('SELECT password_hash FROM users WHERE email = $1', [email]);
-  assert.match(stored.rows[0].password_hash, /^\$2[aby]\$/);
+  assert.ok(stored.rows[0].password_hash.startsWith('bcrypt-sha256:$2'));
 });
 
 
