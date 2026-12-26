@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { resolveDatabaseConfig } = require('../backend/db/postgres.cjs');
 
 const localTestEnv = {
@@ -9,13 +11,10 @@ const localTestEnv = {
 };
 
 test('runtime services require DATABASE_URL', () => {
-  assert.throws(
-    () => resolveDatabaseConfig({ purpose: 'runtime', env: { NODE_ENV: 'production' } }),
-    /Missing DATABASE_URL/,
-  );
+  assert.throws(() => resolveDatabaseConfig({ purpose: 'runtime', env: { NODE_ENV: 'production' } }), /Missing DATABASE_URL/);
 });
 
-test('runtime services use DATABASE_URL even when a separate migration URL exists', () => {
+test('runtime services use DATABASE_URL and strict TLS for remote production databases', () => {
   const config = resolveDatabaseConfig({
     purpose: 'runtime',
     env: {
@@ -29,17 +28,11 @@ test('runtime services use DATABASE_URL even when a separate migration URL exist
   assert.equal(config.max, 5);
 });
 
-test('migrations require the direct URL in production', () => {
-  assert.throws(
-    () => resolveDatabaseConfig({
-      purpose: 'migration',
-      env: {
-        NODE_ENV: 'production',
-        DATABASE_URL: 'postgresql://pooler.example/db',
-      },
-    }),
-    /Missing NEON_DATABASE_URL/,
-  );
+test('production migrations require NEON_DATABASE_URL rather than silently using a pooler', () => {
+  assert.throws(() => resolveDatabaseConfig({
+    purpose: 'migration',
+    env: { NODE_ENV: 'production', DATABASE_URL: 'postgresql://pooler.example/db' },
+  }), /Missing NEON_DATABASE_URL/);
 });
 
 test('migrations may use the loopback disposable database in CI only', () => {
@@ -49,7 +42,7 @@ test('migrations may use the loopback disposable database in CI only', () => {
   assert.equal(config.max, 1);
 });
 
-test('migrations prefer NEON_DATABASE_URL when both URLs exist', () => {
+test('migrations prefer the direct Neon URL when configured', () => {
   const config = resolveDatabaseConfig({
     purpose: 'migration',
     env: {
@@ -62,7 +55,7 @@ test('migrations prefer NEON_DATABASE_URL when both URLs exist', () => {
   assert.deepEqual(config.ssl, { rejectUnauthorized: true });
 });
 
-test('local seed may use DATABASE_URL but remains subject to its separate mutation guard', () => {
+test('local seed may use DATABASE_URL but remains subject to the local mutation guard', () => {
   const config = resolveDatabaseConfig({
     purpose: 'seed',
     env: { NODE_ENV: 'development', DATABASE_URL: 'postgresql://test:test@localhost:5432/ecm' },
@@ -71,27 +64,33 @@ test('local seed may use DATABASE_URL but remains subject to its separate mutati
   assert.equal(config.max, 1);
 });
 
-test('remote production database cannot disable TLS verification', () => {
-  assert.throws(
-    () => resolveDatabaseConfig({
-      purpose: 'runtime',
-      env: {
-        NODE_ENV: 'production',
-        DATABASE_URL: 'postgresql://db.example/ecm',
-        DB_SSL: 'false',
-      },
-    }),
-    /only allowed for loopback databases or NODE_ENV=test/,
-  );
+test('remote production databases cannot disable TLS verification', () => {
+  assert.throws(() => resolveDatabaseConfig({
+    purpose: 'runtime',
+    env: { NODE_ENV: 'production', DATABASE_URL: 'postgresql://db.example/ecm', DB_SSL: 'false' },
+  }), /only allowed for loopback databases or NODE_ENV=test/);
 });
 
-test('invalid connection URL and unsupported connection purpose fail closed', () => {
-  assert.throws(
-    () => resolveDatabaseConfig({ purpose: 'runtime', env: { DATABASE_URL: 'not-a-url' } }),
-    /Database connection URL is invalid/,
-  );
-  assert.throws(
-    () => resolveDatabaseConfig({ purpose: 'admin', env: localTestEnv }),
-    /Unsupported database connection purpose/,
-  );
+test('invalid URLs and unsupported connection purposes fail closed', () => {
+  assert.throws(() => resolveDatabaseConfig({ purpose: 'runtime', env: { DATABASE_URL: 'not-a-url' } }), /Database connection URL is invalid/);
+  assert.throws(() => resolveDatabaseConfig({ purpose: 'admin', env: localTestEnv }), /Unsupported database connection purpose/);
+});
+
+test('API, worker, active migration, seed and legacy migration CLIs share the contract module', () => {
+  const files = [
+    'src/config/db.js',
+    'backend/db/client.cjs',
+    'src/database/migrate.js',
+    'src/database/seed.js',
+    'backend/db/migrate.cjs',
+    'backend/db/migrate-shared-memory.cjs',
+    'backend/db/migrate-auth.cjs',
+    'backend/db/migrate-saas.cjs',
+    'backend/db/migrate-brand-kit.cjs',
+  ];
+  for (const relativePath of files) {
+    const source = fs.readFileSync(path.join(__dirname, '..', relativePath), 'utf8');
+    assert.match(source, /postgres\.cjs/, relativePath);
+    assert.doesNotMatch(source, /new Pool\s*\(/, relativePath);
+  }
 });
