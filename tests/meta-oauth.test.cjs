@@ -14,6 +14,7 @@ const {
   encryptAccessToken,
   decryptAccessToken,
   createAppSecretProof,
+  verifyMetaSignedRequest,
   buildMetaAuthorizationUrl,
   normalizeMetaAccount,
   buildFrontendResultUrl,
@@ -104,6 +105,16 @@ test('Meta Login for Business URL uses authorization code, config ID and opaque 
 test('Meta Graph requests use appsecret_proof HMAC-SHA256', () => {
   const expected = crypto.createHmac('sha256', 'app-secret').update('access-token').digest('hex');
   assert.equal(createAppSecretProof('access-token', 'app-secret'), expected);
+});
+
+test('Meta signed_request verification authenticates deauthorization and data-deletion callbacks', () => {
+  const secret = 'meta-app-secret-test';
+  const payload = Buffer.from(JSON.stringify({ algorithm: 'HMAC-SHA256', user_id: 'meta-user-123' })).toString('base64url');
+  const signature = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
+  const signedRequest = signature + '.' + payload;
+  assert.deepEqual(verifyMetaSignedRequest(signedRequest, secret), { userId: 'meta-user-123' });
+  assert.throws(() => verifyMetaSignedRequest(signedRequest, 'wrong-secret'), /Invalid Meta signed request/);
+  assert.throws(() => verifyMetaSignedRequest('broken', secret), /Invalid Meta signed request/);
 });
 
 test('Meta account normalization keeps bounded fields and does not retain access tokens', () => {
