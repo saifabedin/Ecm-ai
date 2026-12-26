@@ -68,7 +68,14 @@ const REQUIRED_CONSTRAINTS = [
   { table: 'brands', name: 'brands_pkey' },
   { table: 'users', name: 'users_pkey' },
   { table: 'shared_memory', name: 'shared_memory_tenant_id_real_check' },
-  { table: 'memory_references', name: 'memory_references_source_memory_id_referenced_memory_id_reference_type_key' },
+ ];
+
+const REQUIRED_DEFINITIONS = [
+  { table: 'memory_conflicts', contains: 'FOREIGN KEY (memory_a_id) REFERENCES shared_memory(id)' },
+  { table: 'memory_conflicts', contains: 'FOREIGN KEY (memory_b_id) REFERENCES shared_memory(id)' },
+  { table: 'memory_references', contains: 'UNIQUE (source_memory_id, referenced_memory_id, reference_type)' },
+  { table: 'memory_references', contains: 'FOREIGN KEY (source_memory_id) REFERENCES shared_memory(id)' },
+  { table: 'memory_references', contains: 'FOREIGN KEY (referenced_memory_id) REFERENCES shared_memory(id)' },
 ];
 
 async function readSchemaSnapshot(client) {
@@ -136,10 +143,15 @@ function validateSchemaSnapshot(snapshot) {
     }
   }
 
+  for (const required of REQUIRED_DEFINITIONS) {
+    const found = snapshot.constraints.some(item =>
+      item.table_name === required.table && item.definition.includes(required.contains));
+    if (!found) errors.push('Missing required constraint definition on ' + required.table + ': ' + required.contains);
+  }
+
   const tenantCheck = snapshot.constraints.find(item =>
-    item.table_name === 'shared_memory' &&
-    item.constraint_name === 'shared_memory_tenant_id_real_check');
-  if (tenantCheck && !/global/.test(tenantCheck.definition) || tenantCheck && !/default/.test(tenantCheck.definition)) {
+    item.table_name === 'shared_memory' && item.constraint_name === 'shared_memory_tenant_id_real_check');
+  if (tenantCheck && (!/global/.test(tenantCheck.definition) || !/default/.test(tenantCheck.definition))) {
     errors.push('shared_memory tenant constraint does not reject both global and default sentinels');
   }
 
@@ -159,6 +171,7 @@ module.exports = {
   CORE_CONTRACT,
   REQUIRED_INDEXES,
   REQUIRED_CONSTRAINTS,
+  REQUIRED_DEFINITIONS,
   readSchemaSnapshot,
   validateSchemaSnapshot,
   assertDatabaseSchemaContract,
