@@ -105,6 +105,23 @@ async function migrate() {
       )
     `);
 
+    await client.query(`ALTER TABLE memory ALTER COLUMN tenant_id DROP DEFAULT;`);
+    await client.query(`ALTER TABLE memory ALTER COLUMN tenant_id SET NOT NULL;`);
+    await client.query(`
+      DO $
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint
+          WHERE conrelid = 'public.memory'::regclass
+            AND conname = 'memory_tenant_id_real_check'
+        ) THEN
+          ALTER TABLE public.memory
+            ADD CONSTRAINT memory_tenant_id_real_check
+            CHECK (BTRIM(tenant_id) <> '' AND LOWER(BTRIM(tenant_id)) NOT IN ('global', 'default'));
+        END IF;
+      END $;
+    `);
+
     await client.query(`CREATE EXTENSION IF NOT EXISTS vector;`);
 // Create logs table
     await client.query(`
