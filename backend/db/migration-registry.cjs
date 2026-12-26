@@ -6,6 +6,7 @@ const MIGRATION_LOCK_KEY = '724011337';
 
 function migrationChecksum(migration) {
   const canonical = {
+    family: migration.family || 'default',
     version: migration.version,
     name: migration.name,
     steps: migration.steps.map(({ name, sql }) => ({ name, sql })),
@@ -17,13 +18,19 @@ function validateMigrationList(migrations) {
   if (!Array.isArray(migrations) || migrations.length === 0) {
     throw new TypeError('Migration registry must contain at least one migration');
   }
-  const versions = new Set();
+  const versionsByFamily = new Map();
   for (const migration of migrations) {
     if (!Number.isSafeInteger(migration.version) || migration.version < 1) {
       throw new TypeError('Migration versions must be positive safe integers');
     }
+    const family = migration.family || 'default';
+    if (typeof family !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(family)) {
+      throw new TypeError('Migration family must be a lowercase identifier');
+    }
+    if (!versionsByFamily.has(family)) versionsByFamily.set(family, new Set());
+    const versions = versionsByFamily.get(family);
     if (versions.has(migration.version)) {
-      throw new TypeError('Duplicate migration version: ' + migration.version);
+      throw new TypeError('Duplicate migration version in family ' + family + ': ' + migration.version);
     }
     versions.add(migration.version);
     if (typeof migration.name !== 'string' || !migration.name.trim()) {
@@ -34,10 +41,16 @@ function validateMigrationList(migrations) {
       throw new TypeError('Migration ' + migration.version + ' requires named SQL steps');
     }
   }
-  const ordered = [...migrations].sort((a, b) => a.version - b.version);
-  for (let index = 0; index < ordered.length; index += 1) {
-    if (ordered[index].version !== index + 1) {
-      throw new Error('Migration versions must be contiguous and start at version 1');
+  const ordered = [...migrations].sort((a, b) => {
+    const familyOrder = (a.family || 'default').localeCompare(b.family || 'default');
+    return familyOrder || a.version - b.version;
+  });
+  for (const [family, versions] of versionsByFamily) {
+    const sorted = [...versions].sort((a, b) => a - b);
+    for (let index = 0; index < sorted.length; index += 1) {
+      if (sorted[index] !== index + 1) {
+        throw new Error('Migration versions for family ' + family + ' must be contiguous and start at version 1');
+      }
     }
   }
   return ordered;
@@ -52,10 +65,12 @@ async function runMigrationRegistry(client, migrations, onStep = () => {}) {
   const ordered = validateMigrationList(migrations);
   await client.query([
     'CREATE TABLE IF NOT EXISTS public.schema_migrations (',
-    '  version INTEGER PRIMARY KEY,',
+    '  family TEXT NOT NULL,',
+    '  version INTEGER NOT NULL,',
     '  name TEXT NOT NULL,',
     '  checksum CHAR(64) NOT NULL,',
-    '  applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()',
+    '  applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),',
+    '  PRIMARY KEY (family, version)',
     ')',
   ].join('\n'));
 
@@ -68,15 +83,15 @@ async function runMigrationRegistry(client, migrations, onStep = () => {}) {
     try {
       await client.query('SELECT pg_advisory_xact_lock($1::bigint)', [MIGRATION_LOCK_KEY]);
       const existing = await client.query(
-        'SELECT name, checksum FROM public.schema_migrations WHERE version = $1 FOR UPDATE',
-        [migration.version],
+        'SELECT name, checksum FROM public.schema_migrations WHERE family = $1 AND version = $2 FOR UPDATE',
+        [migration.family || 'default', migration.version],
       );
 
       if (existing.rows.length) {
         const row = existing.rows[0];
         if (row.name !== migration.name || row.checksum.trim() !== checksum) {
           throw new Error(
-            'Migration drift detected at version ' + migration.version +
+            'Migration drift detected in family ' + (migration.family || 'default') + ' at version ' + migration.version +
             '; add a new version instead of editing an applied migration.',
           );
         }
@@ -90,8 +105,8 @@ async function runMigrationRegistry(client, migrations, onStep = () => {}) {
         await client.query(step.sql);
       }
       await client.query(
-        'INSERT INTO public.schema_migrations (version, name, checksum) VALUES ($1, $2, $3)',
-        [migration.version, migration.name, checksum],
+        'INSERT INTO public.schema_migrations (family, version, name, checksum) VALUES ($1, $2, $3, $4)',
+        [migration.family || 'default', migration.version, migration.name, checksum],
       );
       await client.query('COMMIT');
       applied.push(migration.version);
