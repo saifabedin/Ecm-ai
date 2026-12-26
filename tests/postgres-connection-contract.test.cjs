@@ -77,7 +77,7 @@ test('pool overrides cannot replace the selected URL or weaken TLS', () => {
     env: { NODE_ENV: 'production', DATABASE_URL: 'postgresql://db.example/ecm' },
     overrides: { ssl: false, connectionString: 'postgresql://other.example/ecm', max: 8 },
   });
-  assert.match(config.connectionString, /db\\.example/);
+  assert.match(config.connectionString, /db\.example/);
   assert.deepEqual(config.ssl, { rejectUnauthorized: true });
   assert.equal(config.max, 8);
   assert.throws(() => resolveDatabaseConfig({
