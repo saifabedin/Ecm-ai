@@ -6,7 +6,7 @@ dotenv.config({ path: join(__dirname, '../.env') });
 const { createDatabasePool } = require('./postgres.cjs');
 const { runMigrationRegistry } = require('./migration-registry.cjs');
 const { hasCompatibleSharedMemorySchema } = require('./schema-guard.cjs');
-const { assertExistingColumnTypes } = require('./schema-contract.cjs');
+const { assertExistingColumnTypes, assertExistingConstraintContract } = require('./schema-contract.cjs');
 
 const steps = [
   {
@@ -100,7 +100,9 @@ const steps = [
 ];
 
 async function assertSharedMemoryPreflight(client) {
-  await assertExistingColumnTypes(client, ['shared_memory', 'memory_conflicts', 'memory_references']);
+  const domainTables = ['shared_memory', 'memory_conflicts', 'memory_references'];
+  await assertExistingColumnTypes(client, domainTables);
+  await assertExistingConstraintContract(client, domainTables);
   const existing = await client.query(`
     SELECT column_name, data_type, udt_name FROM information_schema.columns
     WHERE table_schema = 'public' AND table_name = 'shared_memory'
