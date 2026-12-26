@@ -9,22 +9,9 @@
 
 require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env') });
 
-const { Pool } = require('pg');
+const { createDatabasePool } = require('../../backend/db/postgres.cjs');
 
-const connString = process.env.NEON_DATABASE_URL || process.env.DATABASE_URL;
-if (!connString) {
-  console.error('[migrate] FATAL: NEON_DATABASE_URL is not set.');
-  process.exit(1);
-}
-
-const pool = new Pool({
-  connectionString: connString,
-  ssl: process.env.DB_SSL === 'true' || (process.env.NODE_ENV === 'production' && process.env.DB_SSL !== 'false')
-    ? { rejectUnauthorized: false }
-    : false,
-  max: 1,
-  connectionTimeoutMillis: 10000
-});
+const pool = createDatabasePool({ purpose: 'migration' });
 
 // ─── Migration Steps ──────────────────────────────────────────────────────────
 // Executed in order inside a single transaction. All idempotent (IF NOT EXISTS).
