@@ -23,7 +23,7 @@ test('runtime services use DATABASE_URL and strict TLS for remote production dat
       NEON_DATABASE_URL: 'postgresql://direct:secret@direct.example/db',
     },
   });
-  assert.match(config.connectionString, /runtime\\.example/);
+  assert.match(config.connectionString, /runtime\.example/);
   assert.deepEqual(config.ssl, { rejectUnauthorized: true });
   assert.equal(config.max, 5);
 });
@@ -37,7 +37,7 @@ test('production migrations require NEON_DATABASE_URL rather than silently using
 
 test('migrations may use the loopback disposable database in CI only', () => {
   const config = resolveDatabaseConfig({ purpose: 'migration', env: localTestEnv });
-  assert.match(config.connectionString, /127\\.0\\.0\\.1/);
+  assert.match(config.connectionString, /127\.0\.0\.1/);
   assert.equal(config.ssl, false);
   assert.equal(config.max, 1);
 });
@@ -72,7 +72,7 @@ test('migrations prefer the direct Neon URL when configured', () => {
       NEON_DATABASE_URL: 'postgresql://direct.example/db',
     },
   });
-  assert.match(config.connectionString, /direct\\.example/);
+  assert.match(config.connectionString, /direct\.example/);
   assert.deepEqual(config.ssl, { rejectUnauthorized: true });
 });
 
@@ -98,7 +98,7 @@ test('pool overrides cannot replace the selected URL or weaken TLS', () => {
     env: { NODE_ENV: 'production', DATABASE_URL: 'postgresql://db.example/ecm' },
     overrides: { ssl: false, connectionString: 'postgresql://other.example/ecm', max: 8 },
   });
-  assert.match(config.connectionString, /db\\.example/);
+  assert.match(config.connectionString, /db\.example/);
   assert.deepEqual(config.ssl, { rejectUnauthorized: true });
   assert.equal(config.max, 8);
   assert.throws(() => resolveDatabaseConfig({
@@ -135,7 +135,7 @@ test('API, worker, active migration, seed and legacy migration CLIs share the co
   ];
   for (const relativePath of files) {
     const source = fs.readFileSync(path.join(__dirname, '..', relativePath), 'utf8');
-    assert.match(source, /postgres\\.cjs/, relativePath);
-    assert.doesNotMatch(source, /new Pool\\s*\\(/, relativePath);
+    assert.match(source, /postgres\.cjs/, relativePath);
+    assert.doesNotMatch(source, /new Pool\s*\(/, relativePath);
   }
 });
