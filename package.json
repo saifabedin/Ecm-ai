@@ -10,6 +10,7 @@
     "dev": "nodemon server.js",
     "dev:worker": "nodemon backend/queues/worker.cjs",
     "migrate": "node src/database/migrate.js",
+    "db:verify-schema": "node src/database/verify-schema.js",
     "migrate:saas": "node backend/db/migrate-saas.cjs",
     "migrate:shared-memory": "node backend/db/migrate-shared-memory.cjs",
     "migrate:shared-memory": "node backend/db/migrate-shared-memory.cjs",
