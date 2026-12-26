@@ -5,7 +5,7 @@ const max = parseInt(process.env.RATE_LIMIT_MAX || '100', 10);
 
 const globalRateLimiter = rateLimit({
   // Internal n8n callbacks have their own authenticated, higher-throughput limiter.
-  skip: (req) => req.path === '/api/internal/engine-callback',
+  skip: (req) => req.path === '/health' || req.path === '/api/internal/engine-callback',
   windowMs,
   max,
   standardHeaders: true,
