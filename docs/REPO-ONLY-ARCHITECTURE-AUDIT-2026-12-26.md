@@ -57,7 +57,30 @@
 9. Added integration coverage for passwords that differ only after the old 72-byte boundary and for legacy raw-bcrypt hash upgrade.
 10. Removed unsafe n8n health-check POSTs to execution webhooks. Health checks now return `unverified` until a dedicated read-only endpoint exists; `/test` cannot claim success for unverified engines.
 11. Added production CORS allowlisting using `FRONTEND_URL` and comma-separated `ALLOWED_ORIGINS`; production denies unlisted browser origins, while local development remains usable.
-\n## CI contract
+12. Changed CORS fallback to allow arbitrary browser origins only when `NODE_ENV=development`; missing/unknown environment now fails closed.
+13. Added a shared engine-job dispatcher used by API engine routes, `/deploy`, `/optimize`, Planner, Optimizer, and Builder. It validates the UUID brand and engine slug, requires n8n URL + callback secret, persists `engine_jobs` before webhook execution, and marks definite dispatch failures.
+14. Added authenticated `/api/internal/engine-callback` (`X-ECM-CALLBACK-SECRET`) with brand-scoped updates, allowed states `running|done|failed`, idempotent terminal callbacks, and conflict handling.
+15. Fixed n8n webhook URL resolution so a configured base ending in `/webhook` does not produce `/webhook/webhook/...`; internal webhook URLs are no longer exposed in command responses.
+16. Scoped Tester job lookup by both `job_id` and `brand_id` to prevent cross-brand job-existence disclosure.
+17. Added disposable-PostgreSQL integration tests with a local mock n8n server to verify job persistence precedes dispatch and callbacks complete the same job. Real external n8n workflows still need the callback header/URL configured; no external n8n account was changed.
+\n
+## Engine job lifecycle contract
+
+Every code path that triggers an n8n engine must use `src/services/engineJobs.js`. The dispatcher validates `brand_id` and engine slug, resolves the webhook URL, requires `N8N_CALLBACK_SECRET` (at least 32 characters), inserts the tenant-owned `engine_jobs` row first, and only then POSTs to n8n with the same `job_id`.
+
+Each n8n workflow must call the API callback endpoint using HTTPS:
+
+- URL: `POST /api/internal/engine-callback`
+- Header: `X-ECM-CALLBACK-SECRET: <same secret configured in API and n8n credentials>`
+- Running: `{ "job_id": "...", "brand_id": "...", "status": "running" }`
+- Success: `{ "job_id": "...", "brand_id": "...", "status": "done", "result": { ... } }`
+- Failure: `{ "job_id": "...", "brand_id": "...", "status": "failed", "error": "..." }`
+
+Do not place the callback secret in workflow payloads or query strings. Terminal callbacks are idempotent; conflicting terminal transitions are rejected. The callback endpoint checks both job and brand IDs. The local CI mock n8n workflow exercises this contract without external services.
+
+**External integration still pending:** this repository now contains the API-side dispatcher and callback receiver, but actual n8n workflow definitions are not stored/managed in this repository. Before using real workflows, configure each n8n workflow to send these callbacks and store the same secret in n8n credentials. This is not a deployment and has not been performed.
+
+## CI contract
 
 - Workflow: `.github/workflows/ci.yml`.
 - Push and pull-request checks run lint, syntax, tests, frontend build, and Docker image build.
