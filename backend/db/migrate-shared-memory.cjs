@@ -64,6 +64,21 @@ async function migrateSharedMemory(poolOverride = pool) {
     `);
 
     await client.query(`ALTER TABLE shared_memory ALTER COLUMN tenant_id DROP DEFAULT;`);
+    await client.query(`ALTER TABLE shared_memory ALTER COLUMN tenant_id SET NOT NULL;`);
+    await client.query(`
+      DO $
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint
+          WHERE conrelid = 'public.shared_memory'::regclass
+            AND conname = 'shared_memory_tenant_id_real_check'
+        ) THEN
+          ALTER TABLE public.shared_memory
+            ADD CONSTRAINT shared_memory_tenant_id_real_check
+            CHECK (BTRIM(tenant_id) <> '' AND LOWER(BTRIM(tenant_id)) NOT IN ('global', 'default'));
+        END IF;
+      END $;
+    `);
 
     // Create indexes
     await client.query(`
