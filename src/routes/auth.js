@@ -164,7 +164,7 @@ router.post('/login', authRateLimiter, async (req, res, next) => {
     }
 
     // Upgrade legacy scrypt seed hashes after a successful login.
-    if (user.password_hash.startsWith('scrypt:')) {
+    if (user.password_hash.startsWith('scrypt:') || /^\$2[aby]\$/.test(user.password_hash)) {
       const upgradedHash = await hashPassword(password);
       await pool.query(
         'UPDATE users SET password_hash = $1 WHERE user_id = $2 AND password_hash = $3',
