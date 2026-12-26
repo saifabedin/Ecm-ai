@@ -122,6 +122,37 @@ async function readSchemaSnapshot(client) {
   };
 }
 
+async function assertExistingColumnTypes(client, tables = Object.keys(CORE_CONTRACT)) {
+  const result = await client.query(
+    `SELECT table_name, column_name, data_type, udt_name, is_nullable
+     FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = ANY($1::text[])`,
+    [tables],
+  );
+  const actual = new Map(result.rows.map(row => [row.table_name + '.' + row.column_name, row]));
+  const errors = [];
+
+  for (const table of tables) {
+    const tableExists = result.rows.some(row => row.table_name === table);
+    if (!tableExists) continue;
+    const expectedColumns = CORE_CONTRACT[table] || {};
+    for (const [columnName, expected] of Object.entries(expectedColumns)) {
+      const column = actual.get(table + '.' + columnName);
+      // Missing additive columns are left for the ordered migration steps.
+      if (!column) continue;
+      if (column.data_type !== expected[0] || column.udt_name !== expected[1] ||
+          (column.is_nullable === 'YES' && expected[2] === 'NO')) {
+        errors.push('Existing schema drift at ' + table + '.' + columnName);
+      }
+    }
+  }
+
+  if (errors.length) {
+    throw new Error('Database schema preflight failed before DDL: ' + errors.join('; '));
+  }
+  return result.rows;
+}
+
 function validateSchemaSnapshot(snapshot) {
   const errors = [];
   const columns = new Map(snapshot.columns.map(column => [
@@ -186,6 +217,7 @@ module.exports = {
   REQUIRED_CONSTRAINTS,
   REQUIRED_DEFINITIONS,
   readSchemaSnapshot,
+  assertExistingColumnTypes,
   validateSchemaSnapshot,
   assertDatabaseSchemaContract,
 };
