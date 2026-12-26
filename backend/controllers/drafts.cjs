@@ -1,10 +1,18 @@
 const { v4: uuidv4 } = require('uuid');
 const pool = require('../db/client.cjs');
 const logger = require('../utils/logger.cjs');
+const { requireTenantId } = require('../utils/tenantContext.cjs');
+
+function getVerifiedTenantId(req, res) {
+  try { return requireTenantId(req.user?.tenant_id); }
+  catch { res.status(403).json({ success: false, error: 'Verified tenant context required' }); return null; }
+}
 
 async function saveDraft(req, res) {
-  const tenantId = req.user?.tenant_id || req.headers['x-tenant-id'] || 'default';
-  const userId = req.user?.id || req.headers['x-user-id'] || null;
+  const tenantId = getVerifiedTenantId(req, res);
+  if (!tenantId) return;
+  const userId = req.user?.id;
+  if (!userId) return res.status(401).json({ success: false, error: 'Authenticated user context required' });
   
   if (!userId) {
     return res.status(401).json({
@@ -98,8 +106,10 @@ async function saveDraft(req, res) {
   
 
 async function getDrafts(req, res) {
-  const tenantId = req.user?.tenant_id || req.headers['x-tenant-id'] || 'default';
-  const userId = req.user?.id || req.headers['x-user-id'] || null;
+  const tenantId = getVerifiedTenantId(req, res);
+  if (!tenantId) return;
+  const userId = req.user?.id;
+  if (!userId) return res.status(401).json({ success: false, error: 'Authenticated user context required' });
   
   if (!userId) {
     return res.status(401).json({
@@ -135,8 +145,10 @@ async function getDrafts(req, res) {
 }
 
 async function saveScheduledPost(req, res) {
-  const tenantId = req.user?.tenant_id || req.headers['x-tenant-id'] || 'default';
-  const userId = req.user?.id || req.headers['x-user-id'] || null;
+  const tenantId = getVerifiedTenantId(req, res);
+  if (!tenantId) return;
+  const userId = req.user?.id;
+  if (!userId) return res.status(401).json({ success: false, error: 'Authenticated user context required' });
   
   if (!userId) {
     return res.status(401).json({
@@ -186,8 +198,10 @@ async function saveScheduledPost(req, res) {
 }
 
 async function getScheduledPosts(req, res) {
-  const tenantId = req.user?.tenant_id || req.headers['x-tenant-id'] || 'default';
-  const userId = req.user?.id || req.headers['x-user-id'] || null;
+  const tenantId = getVerifiedTenantId(req, res);
+  if (!tenantId) return;
+  const userId = req.user?.id;
+  if (!userId) return res.status(401).json({ success: false, error: 'Authenticated user context required' });
   
   if (!userId) {
     return res.status(401).json({
@@ -223,8 +237,10 @@ async function getScheduledPosts(req, res) {
 }
 
 async function deleteScheduledPost(req, res) {
-  const tenantId = req.user?.tenant_id || req.headers['x-tenant-id'] || 'default';
-  const userId = req.user?.id || req.headers['x-user-id'] || null;
+  const tenantId = getVerifiedTenantId(req, res);
+  if (!tenantId) return;
+  const userId = req.user?.id;
+  if (!userId) return res.status(401).json({ success: false, error: 'Authenticated user context required' });
   const { id } = req.params;
   
   if (!userId) {

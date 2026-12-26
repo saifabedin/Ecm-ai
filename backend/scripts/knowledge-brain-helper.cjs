@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { requireTenantId } = require('../utils/tenantContext.cjs');
 
 const CAPTURE_STATE_DIR = '/tmp/ecm-knowledge-brain';
 
@@ -9,43 +10,46 @@ function ensureStateDir() {
   }
 }
 
-function getJobCapturePath(jobId) {
-  return path.join(CAPTURE_STATE_DIR, `captured-${jobId}`);
+function getJobCapturePath(jobId, tenantId) {
+  const verifiedTenantId = requireTenantId(tenantId);
+  if (typeof jobId !== 'string' || !/^[A-Za-z0-9_-]{1,160}$/.test(jobId)) {
+    throw new Error('Invalid job identifier for capture state');
+  }
+  const tenantDir = path.join(CAPTURE_STATE_DIR, encodeURIComponent(verifiedTenantId));
+  return path.join(tenantDir, `captured-${jobId}`);
 }
 
-async function isJobCaptured(jobId) {
+async function isJobCaptured(jobId, tenantId) {
   try {
     ensureStateDir();
-    return fs.existsSync(getJobCapturePath(jobId));
+    return fs.existsSync(getJobCapturePath(jobId, tenantId));
   } catch {
     return false;
   }
 }
 
-async function markJobCaptured(jobId) {
+async function markJobCaptured(jobId, tenantId) {
   try {
     ensureStateDir();
-    fs.writeFileSync(getJobCapturePath(jobId), new Date().toISOString(), 'utf-8');
+    const capturePath = getJobCapturePath(jobId, tenantId);
+    fs.mkdirSync(path.dirname(capturePath), { recursive: true });
+    fs.writeFileSync(capturePath, new Date().toISOString(), 'utf-8');
   } catch (err) {
     console.error('[KnowledgeBrain] markJobCaptured error:', err.message);
   }
 }
 
-async function getRecentCapturedJobIds(maxAgeMs = 86400000) {
+async function getRecentCapturedJobIds(tenantId, maxAgeMs = 86400000) {
   try {
+    const verifiedTenantId = requireTenantId(tenantId);
     ensureStateDir();
+    const tenantPath = path.join(CAPTURE_STATE_DIR, encodeURIComponent(verifiedTenantId));
+    if (!fs.existsSync(tenantPath)) return [];
     const now = Date.now();
-    const files = fs.readdirSync(CAPTURE_STATE_DIR);
-    const recent = [];
-    for (const file of files) {
-      if (!file.startsWith('captured-')) continue;
-      const fp = path.join(CAPTURE_STATE_DIR, file);
-      const stat = fs.statSync(fp);
-      if (now - stat.mtimeMs < maxAgeMs) {
-        recent.push(file.replace('captured-', ''));
-      }
-    }
-    return recent;
+    return fs.readdirSync(tenantPath)
+      .filter(file => file.startsWith('captured-'))
+      .filter(file => now - fs.statSync(path.join(tenantPath, file)).mtimeMs < maxAgeMs)
+      .map(file => file.slice('captured-'.length));
   } catch {
     return [];
   }
@@ -56,4 +60,5 @@ module.exports = {
   markJobCaptured,
   getRecentCapturedJobIds,
   CAPTURE_STATE_DIR,
+  getJobCapturePath,
 };

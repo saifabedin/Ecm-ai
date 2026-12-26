@@ -36,4 +36,17 @@ const engineRateLimiter = rateLimit({
   }
 });
 
-module.exports = { globalRateLimiter, engineRateLimiter };
+const authRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (_req, res) => res.status(429).json({
+    success: false,
+    error_code: 'AUTH_RATE_LIMIT',
+    message: 'Too many authentication attempts. Please try again later.',
+    timestamp: new Date().toISOString()
+  })
+});
+
+module.exports = { globalRateLimiter, engineRateLimiter, authRateLimiter };

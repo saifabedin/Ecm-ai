@@ -1,12 +1,22 @@
 const pool = require('./client.cjs');
 const { uuidv4 } = require('../utils/uuid.cjs');
 const { getEmbedding } = require('../ai/embeddings.cjs');
+const { requireTenantId } = require('../utils/tenantContext.cjs');
 const fs = require('fs');
 const path = require('path');
 
 const VAULT_ROOT = path.resolve(__dirname, '../../vault/ECM-Knowledge-Brain');
 
+function validateMemoryTenantId(tenantId) {
+  try {
+    return requireTenantId(tenantId);
+  } catch (error) {
+    throw new Error('A verified tenant identifier is required for memory access: ' + error.message);
+  }
+}
+
 function getVaultPath(brandId, type, id) {
+  const safeBrandId = validateMemoryTenantId(brandId);
   const folderMap = {
     'research': '11-Research',
     'content': '11-Research',
@@ -25,21 +35,26 @@ function getVaultPath(brandId, type, id) {
     'default': '12-Memory'
   };
   const folder = folderMap[type] || folderMap['default'];
-  return path.join(VAULT_ROOT, folder, `${brandId || 'global'}-${type}-${id}.md`);
+  const safeType = String(type || 'default').replace(/[^A-Za-z0-9_-]/g, '_');
+  const safeId = String(id || uuidv4()).replace(/[^A-Za-z0-9_-]/g, '_');
+  const tenantRoot = path.resolve(VAULT_ROOT, 'tenants', safeBrandId);
+  const targetPath = path.resolve(tenantRoot, folder, `${safeType}-${safeId}.md`);
+  const relativePath = path.relative(tenantRoot, targetPath);
+  if (relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
+    throw new Error('Memory vault path escaped tenant directory');
+  }
+  return targetPath;
 }
 
-async function saveRun(jobId, input, output) {
-  if (!pool) {
-    console.log("⚠️ saveRun skipped (DB disabled)");
-    return;
-  }
-  await pool.query(
-    `INSERT INTO agent_runs (job_id, input, output) VALUES ($1, $2, $3)`,
-    [jobId, JSON.stringify(input), JSON.stringify(output)]
-  );
+async function saveRun(_jobId, _input, _output) {
+  // agent_runs has no trusted tenant ownership column in the production schema.
+  // Do not persist cross-tenant job payloads in an unscoped global table.
+  console.warn('[Memory] agent_runs persistence disabled until tenant ownership is modeled');
+  return { skipped: true, reason: 'tenant ownership is not defined for agent_runs' };
 }
 
 async function getMemory(tenantId, type) {
+  validateMemoryTenantId(tenantId);
   if (!pool) {
     console.log("⚠️ getMemory skipped (DB disabled)");
     return null;
@@ -57,6 +72,7 @@ async function getMemory(tenantId, type) {
 }
 
 async function saveMemory(tenantId, type, data) {
+  validateMemoryTenantId(tenantId);
   if (!pool) {
     console.log("⚠️ saveMemory skipped (DB disabled)");
     return;
@@ -89,5 +105,6 @@ module.exports = {
   saveRun,
   getMemory,
   saveMemory,
-  syncMemoryToVault
+  syncMemoryToVault,
+  getVaultPath
 };

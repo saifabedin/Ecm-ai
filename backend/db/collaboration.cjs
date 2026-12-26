@@ -144,8 +144,12 @@ async function getCollaborationStats() {
   };
 }
 
-module.exports = {
-  createChain, getChain, listChains, updateChainStatus,
-  logStep, completeStep, getChainSteps,
-  executeChain, getCollaborationStats,
-};
+const legacyUnscopedApi = { createChain, getChain, listChains, updateChainStatus, logStep, completeStep, getChainSteps, executeChain, getCollaborationStats };
+// The legacy collaboration tables do not have verified tenant ownership/composite keys.
+// Keep direct module entry points disabled until a tenant-owned schema is proven.
+module.exports = Object.fromEntries(Object.keys(legacyUnscopedApi).map((name) => [
+  name,
+  async () => {
+    throw new Error('Tenant isolation pending: legacy collaboration data is disabled until tenant ownership is proven');
+  },
+]));

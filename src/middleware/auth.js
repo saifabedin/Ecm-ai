@@ -9,7 +9,8 @@ function authenticateJWT(req, res, next) {
 
   const token = authHeader.slice(7);
   try {
-    const payload = jwt.verify(token, process.env.JWT_SECRET);
+    if (!process.env.JWT_SECRET) return next(createError('AUTH_CONFIG_ERROR', 'Authentication service is not configured', 500));
+    const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
     req.user = payload; // { user_id, brand_id, role, iat, exp }
     next();
   } catch (err) {

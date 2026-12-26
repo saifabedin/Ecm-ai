@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const pool = require('../db/client.cjs');
 const logger = require('../utils/logger.cjs');
+const { requireTenantId } = require('../utils/tenantContext.cjs');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
@@ -37,6 +38,17 @@ function verifyToken(req, res, next) {
 
     // Verify token
     const decoded = jwt.verify(token, JWT_SECRET);
+
+    // Legacy tenant APIs must never accept brand-only JWTs from the UUID runtime.
+    // A missing tenant claim is an authorization failure, not a shared/global tenant.
+    if (!decoded.user_id) {
+      return res.status(403).json({ success: false, error: 'A tenant-scoped legacy session is required' });
+    }
+    try {
+      requireTenantId(decoded.tenant_id);
+    } catch {
+      return res.status(403).json({ success: false, error: 'A tenant-scoped legacy session is required' });
+    }
 
     // Attach user and tenant to request
     req.user = {

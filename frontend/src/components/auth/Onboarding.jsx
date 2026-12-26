@@ -2,6 +2,7 @@
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiFetch } from '../../utils/api.js'
+import { useAuth } from '../../context/AuthContext'
 
 const NICHES = [
   { id: 'dental',      label: 'Dental Clinic',           icon: '🦷' },
@@ -12,6 +13,7 @@ const NICHES = [
 
 export default function Onboarding() {
   const navigate = useNavigate()
+  const { updateUser } = useAuth()
   const [step, setStep] = useState(1)
   const [niche, setNiche] = useState('')
   const [businessName, setBusinessName] = useState('')
@@ -49,6 +51,7 @@ export default function Onboarding() {
     setLoading(true); setError('')
     try {
       await apiFetch('/api/onboarding/complete', { method: 'POST' })
+      updateUser({ onboarding_complete: true })
       navigate('/')
     } catch (e) { setError(e.message) }
     finally { setLoading(false) }

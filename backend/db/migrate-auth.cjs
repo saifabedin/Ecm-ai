@@ -5,6 +5,7 @@ const { join } = require('path');
 dotenv.config({ path: join(__dirname, '../.env') });
 
 const pool = require('./client.cjs');
+const { isPostgresIntegerColumn } = require('./schema-guard.cjs');
 
 async function migrateAuth() {
   if (!pool) {
@@ -13,6 +14,29 @@ async function migrateAuth() {
   }
 
   try {
+    // Preflight before any DDL: require the exact legacy integer identity schema.
+    const schema = await pool.query(`
+      SELECT table_name, column_name, data_type, udt_name
+      FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name IN ('users', 'tenants')
+    `);
+    const byTable = new Map();
+    for (const row of schema.rows) {
+      if (!byTable.has(row.table_name)) byTable.set(row.table_name, new Map());
+      byTable.get(row.table_name).set(row.column_name, row);
+    }
+    const users = byTable.get('users');
+    const tenants = byTable.get('tenants');
+    if (users && (!isPostgresIntegerColumn(users.get('id')) || !isPostgresIntegerColumn(users.get('tenant_id')) || users.has('user_id') || users.has('brand_id'))) {
+      throw new Error('Blocked legacy auth migration: public.users is not the expected integer id/tenant_id schema.');
+    }
+    if (tenants && !isPostgresIntegerColumn(tenants.get('id'))) {
+      throw new Error('Blocked legacy auth migration: public.tenants.id is not integer; refusing incompatible UUID/text schema.');
+    }
+    if (users && !tenants) {
+      throw new Error('Blocked legacy auth migration: public.users exists without public.tenants.');
+    }
+
     console.log("🔄 Running auth database migration...");
 
     // Check if tenants table exists

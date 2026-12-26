@@ -104,7 +104,7 @@ async function generateVoiceover(script, tempDir) {
 // Helper function to generate avatar video using D-ID API
 async function generateAvatarVideo(script, tempDir) {
   const apiKey = process.env.D_ID_API_KEY;
-  if !apiKey) {
+  if (!apiKey) {
     // Fallback to static image if D-ID not available
     return await createStaticAvatar(tempDir);
   }
@@ -251,7 +251,7 @@ function extractKeywords(script) {
     .filter(word => word.length > 3 && !stopWords.has(word));
 
   // Return unique words, limited to 10
-  return [...new Set(words)].slice(0, 10];
+  return [...new Set(words)].slice(0, 10);
 }
 
 // Helper function to compose final video with FFmpeg

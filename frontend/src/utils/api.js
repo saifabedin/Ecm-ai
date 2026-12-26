@@ -2,7 +2,20 @@ const API_BASE = window.location.origin;
 
 function getAuthHeaders() {
   const token = localStorage.getItem('auth_token');
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  if (!token) return {};
+
+  let brandId;
+  try {
+    const user = JSON.parse(localStorage.getItem('auth_user') || 'null');
+    brandId = user?.brand_id;
+  } catch {
+    brandId = undefined;
+  }
+
+  return {
+    Authorization: `Bearer ${token}`,
+    ...(brandId ? { 'x-brand-id': brandId } : {}),
+  };
 }
 
 export async function apiFetch(path, options = {}) {

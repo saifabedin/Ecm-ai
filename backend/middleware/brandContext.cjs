@@ -1,8 +1,15 @@
 'use strict';
-// Brand context middleware — attaches brandId from header or JWT to req
+
+const { requireTenantId } = require('../utils/tenantContext.cjs');
+
+// Tenant context must come from the verified JWT, never caller-controlled headers.
 function attachBrandContext(req, res, next) {
-  req.brandId = req.user?.tenant_id || req.headers['x-brand-id'] || 'default';
-  next();
+  try {
+    req.brandId = requireTenantId(req.user?.tenant_id);
+    next();
+  } catch (_error) {
+    return res.status(403).json({ success: false, error: 'Verified tenant context required' });
+  }
 }
 
 module.exports = { attachBrandContext };

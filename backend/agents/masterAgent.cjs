@@ -142,7 +142,8 @@ async function runMasterAgent(input) {
       tracer.logEnter('runEngine9', { jobId, correlationId });
       const engine9Input = {
         recommendations: state.recommendations || [],
-        delayMs: input.delayMs
+        delayMs: input.delayMs,
+        tenant_id: input.tenant_id
       };
       const engine9Result = await runEngine9(engine9Input);
       if (!engine9Result.success) {

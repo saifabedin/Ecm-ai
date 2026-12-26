@@ -1,6 +1,6 @@
 const { Router } = require('express');
 const { authenticateJWT } = require('../middleware/auth');
-const { requireBrandId } = require('../middleware/brandId');
+const { requireBrandId, verifyBrandOwnership } = require('../middleware/brandId');
 const { success, createError } = require('../utils/response');
 const { triggerWorkflow, pingAllEngines } = require('../utils/n8n');
 const { query } = require('../config/db');
@@ -20,7 +20,7 @@ const VALID_COMMANDS = ['/plan', '/deploy', '/test', '/optimize', '/status'];
  *   command   : '/plan' | '/deploy' | '/test' | '/optimize' | '/status'
  *   args      : command-specific payload (see each handler below)
  */
-router.post('/', authenticateJWT, requireBrandId, async (req, res, next) => {
+router.post('/', authenticateJWT, requireBrandId, verifyBrandOwnership, async (req, res, next) => {
   const { command, args = {} } = req.body;
   const brand_id = req.brand_id;
   const cmd_start = Date.now();

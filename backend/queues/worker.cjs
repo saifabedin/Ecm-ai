@@ -1,11 +1,12 @@
 const { Worker } = require('bullmq');
 require('../initEnv.cjs');
-const IORedis = require('ioredis');
+const { createRedisConnection } = require('../config/redis.cjs');
 const { runMasterAgent } = require('../agents/masterAgent.cjs');
 const { logJob } = require('../db/logs.cjs');
 const logger = require('../utils/logger.cjs');
 const { STALLED_INTERVALS, CONCURRENCY, LOCK_DURATIONS, checkMemoryUsage } = require('../config/timeouts.cjs');
 const { validateRequiredEnv } = require('../utils/env-validator.cjs');
+const { createWorkerFailureLog, createTenantScopedProcessor } = require('./worker-job-context.cjs');
 const { isJobCaptured, markJobCaptured } = require('../scripts/knowledge-brain-helper.cjs');
 const { captureJobToVault, captureAgentToVault, captureErrorToVault, captureDecisionToVault, captureAutomationToVault } = require('../scripts/capture-automations.cjs');
 
@@ -35,21 +36,13 @@ process.on('uncaughtException', (err) => {
   gracefulShutdown('uncaughtException');
 });
 
-const connection = new IORedis({
-  host: process.env.REDIS_HOST || 'localhost',
-  port: process.env.REDIS_PORT || 6379,
-  maxRetriesPerRequest: null,
-  password: process.env.REDIS_PASSWORD || undefined,
-});
+const connection = createRedisConnection();
 
 const worker = new Worker(
   'ai-jobs',
-  async (job) => {
-    const { tenant_id, ...dataWithoutTenant } = job.data;
-    const jobType = job.name;
-    const jobId = job.id;
-    const correlationId = dataWithoutTenant.correlationId || `corr_${jobId}`;
-    const data = { ...dataWithoutTenant, tenant_id, correlationId };
+  createTenantScopedProcessor(async (job, context) => {
+    // Reject malformed or unowned jobs before any agent, memory, log, or vault work.
+    const { tenantId: verifiedTenantId, jobType, jobId, correlationId, data } = context;
 
 // ENTER log
   logger.info(`[Worker] ENTER processJob jobId=${jobId} (${jobType})`, {
@@ -72,7 +65,7 @@ const worker = new Worker(
       await logJob({
         job_id: jobId,
         job_type: jobType,
-        tenant_id,
+        tenant_id: verifiedTenantId,
         status: 'processing',
         input: data,
       });
@@ -105,7 +98,7 @@ const worker = new Worker(
       await logJob({
         job_id: jobId,
         job_type: jobType,
-        tenant_id,
+        tenant_id: verifiedTenantId,
         status: result.success ? 'completed' : 'failed',
         input: data,
         output: result,
@@ -120,10 +113,10 @@ logger.info(`[Worker] EXIT processJob jobId=${jobId} success=${result.success}`,
 });
 
 // Autonomous Knowledge Capture (idempotent via jobId hash guard)
-const alreadyCaptured = await isJobCaptured(jobId);
+const tenantId = data.tenant_id;
+const alreadyCaptured = await isJobCaptured(jobId, tenantId);
 if (!alreadyCaptured) {
   try {
-    const tenantId = data.tenant_id || 'default';
     await captureJobToVault(jobId, jobType, result, tenantId);
     for (const [engineId, engineResult] of Object.entries(result.engineResults || {})) {
       await captureAgentToVault(engineId, jobId, engineResult, tenantId);
@@ -131,7 +124,7 @@ if (!alreadyCaptured) {
     if (!result.success && result.error) {
       await captureErrorToVault(jobId, result.error, jobType, tenantId);
     }
-    await markJobCaptured(jobId);
+    await markJobCaptured(jobId, tenantId);
   } catch (captureErr) {
     logger.error(`[Worker] Knowledge capture failed for ${jobId}: ${captureErr.message}`, {
       jobId,
@@ -164,14 +157,10 @@ return result;
       // log the secondary error but ALWAYS re-throw the original job error
       // so BullMQ sees the real failure cause, not the logging side-effect.
       try {
-        await logJob({
-          job_id: jobId,
-          job_type: jobType,
-          tenant_id,
-          status: 'failed',
-          input: data,
-          error: error.message,
-        });
+        await logJob(createWorkerFailureLog(
+          { tenantId: verifiedTenantId, jobId, jobType, data },
+          error
+        ));
       } catch (logErr) {
         logger.error(`[Worker] Failed to log job failure for ${jobId}: ${logErr.message}`, {
           jobId,
@@ -183,7 +172,7 @@ return result;
 
       throw error;
     }
-  },
+  }),
   {
     connection,
     concurrency: CONCURRENCY.DEFAULT,

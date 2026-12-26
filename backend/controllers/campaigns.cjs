@@ -1,20 +1,20 @@
 const { v4: uuidv4 } = require('uuid');
 const pool = require('../db/client.cjs');
+const { requireTenantId } = require('../utils/tenantContext.cjs');
+
+function getVerifiedContext(req, res) {
+  let tenantId;
+  try { tenantId = requireTenantId(req.user?.tenant_id); }
+  catch { res.status(403).json({ success: false, error: 'Verified tenant context required' }); return null; }
+  const userId = req.user?.id;
+  if (!userId) { res.status(401).json({ success: false, error: 'Authenticated user context required' }); return null; }
+  return { tenantId, userId };
+}
 
 async function saveCampaign(req, res) {
-  const tenantId = req.user?.tenant_id || null;
-  const userId = req.user?.id || null;
-
-  if (!userId) {
-    return res.status(401).json({
-      success: false,
-      error: 'User ID required',
-    });
-  }
-
-  if (!tenantId) {
-    return res.status(401).json({ success: false, error: 'Authentication required' });
-  }
+  const context = getVerifiedContext(req, res);
+  if (!context) return;
+  const { tenantId, userId } = context;
 
   const { campaign } = req.body;
 
@@ -52,19 +52,9 @@ async function saveCampaign(req, res) {
 }
 
 async function getCampaigns(req, res) {
-  const tenantId = req.user?.tenant_id || null;
-  const userId = req.user?.id || null;
-
-  if (!userId) {
-    return res.status(401).json({
-      success: false,
-      error: 'User ID required',
-    });
-  }
-
-  if (!tenantId) {
-    return res.status(401).json({ success: false, error: 'Authentication required' });
-  }
+  const context = getVerifiedContext(req, res);
+  if (!context) return;
+  const { tenantId, userId } = context;
 
   try {
     const result = await pool.query(
@@ -88,20 +78,10 @@ async function getCampaigns(req, res) {
 }
 
 async function updateCampaignStatus(req, res) {
-  const tenantId = req.user?.tenant_id || null;
-  const userId = req.user?.id || null;
+  const context = getVerifiedContext(req, res);
+  if (!context) return;
+  const { tenantId, userId } = context;
   const { id } = req.params;
-
-  if (!userId) {
-    return res.status(401).json({
-      success: false,
-      error: 'User ID required',
-    });
-  }
-
-  if (!tenantId) {
-    return res.status(401).json({ success: false, error: 'Authentication required' });
-  }
 
   const { status } = req.body;
 

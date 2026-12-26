@@ -109,4 +109,12 @@ async function getHealthHistory(limit = 30) {
   return res.rows;
 }
 
-module.exports = { calculateSystemHealth, getLatestHealth, getHealthHistory };
+const legacyUnscopedApi = { calculateSystemHealth, getLatestHealth, getHealthHistory };
+// The legacy system-health tables do not have verified tenant ownership/composite keys.
+// Keep direct module entry points disabled until a tenant-owned schema is proven.
+module.exports = Object.fromEntries(Object.keys(legacyUnscopedApi).map((name) => [
+  name,
+  async () => {
+    throw new Error('Tenant isolation pending: legacy system-health data is disabled until tenant ownership is proven');
+  },
+]));

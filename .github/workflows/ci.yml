@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, feature/*]
+    branches: [main, feature/*, repair/**]
   pull_request:
     branches: [main]
 
@@ -13,24 +13,30 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
       - run: npm ci
-      - run: npm run lint || true
+      - run: npm run lint
 
-  typecheck:
+  syntax:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
       - run: npm ci
-      - run: npx tsc --noEmit || true
+      - run: npm run check:syntax
 
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NODE_ENV: test
+      DB_SSL: 'false'
+      DATABASE_URL: postgresql://test:test@127.0.0.1:5432/ecm_test
+      JWT_SECRET: ci-only-test-secret-do-not-use-in-production
     services:
       postgres:
         image: postgres:16-alpine
@@ -56,10 +62,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
       - run: npm ci
-      - run: npm test || true
+      - run: npm run migrate
+      # Re-run against the same disposable PostgreSQL database to verify idempotency.
+      - run: npm run migrate
+      - run: node --test --test-timeout=30000 'tests/**/*.test.cjs' 'src/**/*.test.js'
 
   build:
     runs-on: ubuntu-latest
@@ -67,7 +76,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
       - run: npm ci
       - run: cd frontend && npm ci && npm run build
+      - run: docker build -t ecm-ai-backend:ci .

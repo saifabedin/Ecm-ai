@@ -208,7 +208,12 @@ async function getGalaxyStats() {
   };
 }
 
-module.exports = {
-  createNode, getNode, findNode, listNodes, searchNodes, updateNodeActivity,
-  createEdge, getEdges, tracePath, buildGalaxyFromVault, getGalaxyStats,
-};
+const legacyUnscopedApi = { createNode, getNode, findNode, listNodes, searchNodes, updateNodeActivity, createEdge, getEdges, tracePath, buildGalaxyFromVault, getGalaxyStats };
+// The legacy galaxy tables do not have verified tenant ownership/composite keys.
+// Keep direct module entry points disabled until a tenant-owned schema is proven.
+module.exports = Object.fromEntries(Object.keys(legacyUnscopedApi).map((name) => [
+  name,
+  async () => {
+    throw new Error('Tenant isolation pending: legacy galaxy data is disabled until tenant ownership is proven');
+  },
+]));

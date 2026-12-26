@@ -7,7 +7,7 @@
  * Run: npm run migrate
  */
 
-require('dotenv').config({ path: require('path').resolve(__dirname, '../../../.env') });
+require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env') });
 
 const { Pool } = require('pg');
 
@@ -19,7 +19,9 @@ if (!connString) {
 
 const pool = new Pool({
   connectionString: connString,
-  ssl: { rejectUnauthorized: false },
+  ssl: process.env.DB_SSL === 'true' || (process.env.NODE_ENV === 'production' && process.env.DB_SSL !== 'false')
+    ? { rejectUnauthorized: false }
+    : false,
   max: 1,
   connectionTimeoutMillis: 10000
 });
@@ -60,6 +62,16 @@ const steps = [
       is_active  BOOLEAN      NOT NULL DEFAULT true,
       created_at TIMESTAMPTZ  NOT NULL DEFAULT NOW()
     )`
+  },
+
+  {
+    name: 'add onboarding fields to existing brands',
+    sql: `ALTER TABLE brands
+      ADD COLUMN IF NOT EXISTS business_name VARCHAR(255),
+      ADD COLUMN IF NOT EXISTS niche VARCHAR(50) NOT NULL DEFAULT 'general',
+      ADD COLUMN IF NOT EXISTS whatsapp_number VARCHAR(50),
+      ADD COLUMN IF NOT EXISTS cal_link TEXT,
+      ADD COLUMN IF NOT EXISTS onboarding_complete BOOLEAN NOT NULL DEFAULT false`
   },
 
   // ── Table: users ─────────────────────────────────────────────────────────────
@@ -225,26 +237,78 @@ const steps = [
 
 ];
 
+// ─── Schema preflight ─────────────────────────────────────────────────────────
+
+async function assertCompatibleSchema(client) {
+  const result = await client.query(`
+    SELECT table_name, column_name, data_type, udt_name
+    FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name IN ('users', 'brands')
+  `);
+  const tables = new Map();
+  for (const row of result.rows) {
+    if (!tables.has(row.table_name)) tables.set(row.table_name, new Map());
+    tables.get(row.table_name).set(row.column_name, { data_type: row.data_type, udt_name: row.udt_name });
+  }
+
+  const users = tables.get('users');
+  const brands = tables.get('brands');
+
+  if (users) {
+    if (users.get('user_id')?.data_type !== 'uuid' || users.get('user_id')?.udt_name !== 'uuid' || users.get('brand_id')?.data_type !== 'uuid' || users.get('brand_id')?.udt_name !== 'uuid' || users.has('id') || users.has('tenant_id')) {
+      throw new Error(
+        'Blocked active UUID-brand migration: existing users table is not users(user_id UUID, brand_id UUID). Reconcile the production schema before running DDL.'
+      );
+    }
+    if (!brands || brands.get('brand_id')?.data_type !== 'uuid' || brands.get('brand_id')?.udt_name !== 'uuid' || brands.has('id')) {
+      throw new Error(
+        'Blocked active UUID-brand migration: existing users table has no compatible brands(brand_id UUID) anchor.'
+      );
+    }
+  }
+
+  if (brands && (brands.get('brand_id')?.data_type !== 'uuid' || brands.get('brand_id')?.udt_name !== 'uuid' || brands.has('id'))) {
+    throw new Error(
+      'Blocked active UUID-brand migration: existing brands table does not use brand_id UUID.'
+    );
+  }
+}
+
 // ─── Runner ───────────────────────────────────────────────────────────────────
+
+
+async function runMigrationSteps(client, migrationSteps, onStep = () => {}) {
+  await client.query('BEGIN');
+  try {
+    for (const step of migrationSteps) {
+      onStep(step);
+      await client.query(step.sql);
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (rollbackError) {
+      error.rollbackError = rollbackError;
+    }
+    throw error;
+  }
+}
 
 async function migrate() {
   const client = await pool.connect();
   console.log('[migrate] Connected to Neon (direct). Running migrations...\n');
 
   try {
-    await client.query('BEGIN');
-
-    for (const step of steps) {
+    // Validate existing identity tables before any DDL.
+    await assertCompatibleSchema(client);
+    await runMigrationSteps(client, steps, (step) => {
       process.stdout.write(`  ⏳  ${step.name} ... `);
-      await client.query(step.sql);
-      process.stdout.write('✓\n');
-    }
-
-    await client.query('COMMIT');
+    });
     console.log(`\n[migrate] ✅  ${steps.length} steps completed successfully.`);
   } catch (err) {
-    await client.query('ROLLBACK');
-    console.error('\n[migrate] ❌  Migration failed — rolled back.');
+    console.error('\n[migrate] ❌  Migration failed — transaction rolled back when begun.');
     console.error(`           Step: ${err.hint || ''}`);
     console.error(`           ${err.message}`);
     process.exit(1);
@@ -254,4 +318,6 @@ async function migrate() {
   }
 }
 
-migrate();
+if (require.main === module) migrate();
+
+module.exports = { migrate, assertCompatibleSchema, runMigrationSteps };

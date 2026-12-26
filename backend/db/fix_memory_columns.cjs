@@ -1,4 +1,6 @@
 require('../initEnv.cjs');
+const { assertLocalDbMutationAllowed } = require('./mutation-safety.cjs');
+assertLocalDbMutationAllowed('fix memory columns');
 const pool = require('./client.cjs');
 
 async function fix() {
@@ -18,4 +20,4 @@ async function fix() {
   console.log('✅ Memory columns ensured');
   await pool.end();
 }
-fix().catch(err => console.error('❌ Fix memory failed:', err.message));
+fix().catch(async err => { console.error('❌ Fix memory failed:', err.message); if (pool) await pool.end().catch(() => {}); process.exitCode = 1; });

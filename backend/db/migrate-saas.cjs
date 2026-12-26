@@ -4,11 +4,37 @@ const { join } = require('path');
 dotenv.config({ path: join(__dirname, '../.env') });
 
 const pool = require('./client.cjs');
+const { isPostgresIntegerColumn } = require('./schema-guard.cjs');
 
 async function migrateSaas() {
   if (!pool) {
     console.log('⚠️ Database disabled - skipping migration');
     return;
+  }
+  // Refuse incompatible UUID brand/user databases before opening a DDL transaction.
+  const schema = await pool.query(`
+    SELECT table_name, column_name, data_type, udt_name FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name IN ('users', 'tenants')
+  `);
+  const byTable = new Map();
+  for (const row of schema.rows) {
+    if (!byTable.has(row.table_name)) byTable.set(row.table_name, new Set());
+    byTable.get(row.table_name).add(row.column_name);
+  }
+  const users = byTable.get('users');
+  const tenants = byTable.get('tenants');
+  // Keep actual PostgreSQL types, not only column names, in the preflight.
+  const columns = new Map();
+  for (const row of schema.rows) {
+    if (!columns.has(row.table_name)) columns.set(row.table_name, new Map());
+    columns.get(row.table_name).set(row.column_name, row);
+  }
+  const userColumns = columns.get('users');
+  const tenantColumns = columns.get('tenants');
+  if (!users || !users.has('id') || !users.has('tenant_id') || users.has('user_id') || users.has('brand_id') ||
+      !tenants || !tenants.has('id') ||
+      !isPostgresIntegerColumn(userColumns?.get('id')) || !isPostgresIntegerColumn(userColumns?.get('tenant_id')) || !isPostgresIntegerColumn(tenantColumns?.get('id'))) {
+    throw new Error('Blocked legacy SaaS migration: expected integer users(id, tenant_id) and tenants(id) schema. Inspect and reconcile the live schema before migrating.');
   }
   const client = await pool.connect();
   try {

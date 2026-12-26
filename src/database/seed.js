@@ -18,6 +18,12 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../../../.e
 const { Pool } = require('pg');
 const crypto = require('crypto');
 
+const { assertLocalDbMutationAllowed } = require('../../backend/db/mutation-safety.cjs');
+assertLocalDbMutationAllowed('seed local development data', {
+  ...process.env,
+  DATABASE_URL: process.env.NEON_DATABASE_URL || process.env.DATABASE_URL
+});
+
 const connString = process.env.NEON_DATABASE_URL || process.env.DATABASE_URL;
 if (!connString) {
   console.error('[seed] FATAL: NEON_DATABASE_URL is not set.');

@@ -16,7 +16,7 @@ export default function Login() {
     setSubmitting(true);
     try {
       const res = await login(email, password);
-      if (res.data.user && !res.data.user.onboarding_complete) {
+      if (res.user && !res.user.onboarding_complete) {
         navigate('/onboarding', { replace: true });
       } else {
         navigate('/', { replace: true });

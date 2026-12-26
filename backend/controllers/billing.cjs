@@ -4,10 +4,14 @@ const crypto = require('crypto');
 const pool = require('../db/client.cjs');
 const logger = require('../utils/logger.cjs');
 
-const razorpay = new Razorpay({
-  key_id: process.env.RAZORPAY_KEY_ID,
-  key_secret: process.env.RAZORPAY_KEY_SECRET,
-});
+function getRazorpayClient() {
+  const keyId = process.env.RAZORPAY_KEY_ID;
+  const keySecret = process.env.RAZORPAY_KEY_SECRET;
+  if (!keyId || !keySecret) {
+    throw new Error('Razorpay credentials are not configured');
+  }
+  return new Razorpay({ key_id: keyId, key_secret: keySecret });
+}
 
 async function getPlans(req, res) {
   try {
@@ -34,6 +38,7 @@ async function createSubscription(req, res) {
       return res.status(400).json({ success: false, error: 'Razorpay plan not configured. Run seed-plans script.' });
     }
 
+    const razorpay = getRazorpayClient();
     const subscription = await razorpay.subscriptions.create({
       plan_id: plan.razorpay_plan_id,
       total_count: 12,

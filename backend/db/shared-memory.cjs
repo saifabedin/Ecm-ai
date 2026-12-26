@@ -6,6 +6,16 @@ const path = require('path');
 
 const VAULT_ROOT = path.resolve(__dirname, '../../vault/ECM-Knowledge-Brain');
 
+const { normalizeTenantId } = require('./memory-provenance.cjs');
+
+function requireTenantId(tenantId) {
+  try {
+    return normalizeTenantId(tenantId);
+  } catch (error) {
+    throw new Error('A valid authenticated tenant context is required: ' + error.message);
+  }
+}
+
 const VAULT_FOLDER_MAP = {
   decisions: '04-Architecture',
   research: '11-Research',
@@ -26,9 +36,14 @@ async function writeMemory({
   relatedGraphNodes = [],
   tags = [],
   parentId = null,
-  tenantId = 'global',
+  tenantId,
 }) {
   if (!pool) throw new Error('Database disabled');
+  tenantId = requireTenantId(tenantId);
+  if (parentId) {
+    const parent = await pool.query('SELECT 1 FROM shared_memory WHERE id = $1 AND tenant_id = $2', [parentId, tenantId]);
+    if (!parent.rows.length) throw new Error('Parent memory does not belong to the authenticated tenant');
+  }
 
   const id = uuidv4();
   let embedding = null;
@@ -57,15 +72,17 @@ async function writeMemory({
 }
 
 // ─── READ MEMORY ────────────────────────────────────────────────
-async function readMemory(memoryId) {
+async function readMemory(memoryId, tenantId) {
+  tenantId = requireTenantId(tenantId);
   if (!pool) throw new Error('Database disabled');
   const res = await pool.query(
-    `SELECT * FROM shared_memory WHERE id = $1`, [memoryId]
+    `SELECT * FROM shared_memory WHERE id = $1 AND tenant_id = $2`, [memoryId, tenantId]
   );
   return res.rows[0] || null;
 }
 
-async function listMemory({ agentId, memoryType, tenantId = 'global', limit = 50, offset = 0 }) {
+async function listMemory({ agentId, memoryType, tenantId, limit = 50, offset = 0 }) {
+  tenantId = requireTenantId(tenantId);
   if (!pool) throw new Error('Database disabled');
   let query = `SELECT * FROM shared_memory WHERE tenant_id = $1`;
   const params = [tenantId];
@@ -88,7 +105,8 @@ async function listMemory({ agentId, memoryType, tenantId = 'global', limit = 50
 }
 
 // ─── SEARCH MEMORY (semantic) ──────────────────────────────────
-async function searchMemory(query, { tenantId = 'global', limit = 10, memoryType, agentId } = {}) {
+async function searchMemory(query, { tenantId, limit = 10, memoryType, agentId } = {}) {
+  tenantId = requireTenantId(tenantId);
   if (!pool) throw new Error('Database disabled');
 
   let embedding;
@@ -124,35 +142,43 @@ async function searchMemory(query, { tenantId = 'global', limit = 10, memoryType
 }
 
 // ─── REFERENCE MEMORY ──────────────────────────────────────────
-async function referenceMemory(sourceId, referencedId, referenceType, context = null) {
+async function referenceMemory(sourceId, referencedId, referenceType, context = null, tenantId) {
+  tenantId = requireTenantId(tenantId);
   if (!pool) throw new Error('Database disabled');
   const id = uuidv4();
-  await pool.query(
+  const inserted = await pool.query(
     `INSERT INTO memory_references (id, source_memory_id, referenced_memory_id, reference_type, context)
-     VALUES ($1,$2,$3,$4,$5) ON CONFLICT (source_memory_id, referenced_memory_id, reference_type) DO NOTHING`,
-    [id, sourceId, referencedId, referenceType, context]
+     SELECT $1,$2,$3,$4,$5
+     WHERE EXISTS (SELECT 1 FROM shared_memory WHERE id = $2 AND tenant_id = $6)
+       AND EXISTS (SELECT 1 FROM shared_memory WHERE id = $3 AND tenant_id = $6)
+     ON CONFLICT (source_memory_id, referenced_memory_id, reference_type) DO NOTHING
+     RETURNING id`,
+    [id, sourceId, referencedId, referenceType, context, tenantId]
   );
-  return id;
+  return inserted.rows[0]?.id || null;
 }
 
-async function getReferences(memoryId) {
+async function getReferences(memoryId, tenantId) {
+  tenantId = requireTenantId(tenantId);
   if (!pool) throw new Error('Database disabled');
   const outgoing = await pool.query(
     `SELECT mr.*, sm.title as ref_title, sm.agent_name as ref_agent, sm.memory_type as ref_type
      FROM memory_references mr JOIN shared_memory sm ON sm.id = mr.referenced_memory_id
-     WHERE mr.source_memory_id = $1`, [memoryId]
+     WHERE mr.source_memory_id = $1 AND sm.tenant_id = $2
+       AND EXISTS (SELECT 1 FROM shared_memory own WHERE own.id = mr.source_memory_id AND own.tenant_id = $2)`, [memoryId, tenantId]
   );
   const incoming = await pool.query(
     `SELECT mr.*, sm.title as ref_title, sm.agent_name as ref_agent, sm.memory_type as ref_type
      FROM memory_references mr JOIN shared_memory sm ON sm.id = mr.source_memory_id
-     WHERE mr.referenced_memory_id = $1`, [memoryId]
+     WHERE mr.referenced_memory_id = $1 AND sm.tenant_id = $2
+       AND EXISTS (SELECT 1 FROM shared_memory own WHERE own.id = mr.referenced_memory_id AND own.tenant_id = $2)`, [memoryId, tenantId]
   );
   return { outgoing: outgoing.rows, incoming: incoming.rows };
 }
 
 // ─── CITATION ──────────────────────────────────────────────────
-async function citeMemory(memoryId) {
-  const mem = await readMemory(memoryId);
+async function citeMemory(memoryId, tenantId) {
+  const mem = await readMemory(memoryId, tenantId);
   if (!mem) return null;
   return {
     citation: `[${mem.agent_name}, ${mem.memory_type}, ${new Date(mem.created_at).toISOString().split('T')[0]}] "${mem.title}" (confidence: ${mem.confidence})`,
@@ -175,7 +201,7 @@ async function detectConflicts(newMemoryId, memoryType, content, tenantId) {
   if (!pool) return [];
 
   // Find potential conflicts: same type, similar title, different agent
-  const newMem = await readMemory(newMemoryId);
+  const newMem = await readMemory(newMemoryId, tenantId);
   if (!newMem) return [];
 
   const candidates = await pool.query(
@@ -202,7 +228,8 @@ async function detectConflicts(newMemoryId, memoryType, content, tenantId) {
   return conflicts;
 }
 
-async function listConflicts({ tenantId = 'global', severity, unresolved = true } = {}) {
+async function listConflicts({ tenantId, severity, unresolved = true } = {}) {
+  tenantId = requireTenantId(tenantId);
   if (!pool) throw new Error('Database disabled');
   let q = `
     SELECT mc.*, sm1.title as title_a, sm1.agent_name as agent_a,
@@ -210,10 +237,10 @@ async function listConflicts({ tenantId = 'global', severity, unresolved = true 
     FROM memory_conflicts mc
     JOIN shared_memory sm1 ON sm1.id = mc.memory_a_id
     JOIN shared_memory sm2 ON sm2.id = mc.memory_b_id
-    WHERE 1=1
+    WHERE sm1.tenant_id = $1 AND sm2.tenant_id = $1
   `;
-  const params = [];
-  let idx = 1;
+  const params = [tenantId];
+  let idx = 2;
   if (unresolved) { q += ` AND mc.resolved_at IS NULL`; }
   if (severity) { q += ` AND mc.severity = $${idx++}`; params.push(severity); }
   q += ` ORDER BY mc.created_at DESC LIMIT 50`;
@@ -221,18 +248,24 @@ async function listConflicts({ tenantId = 'global', severity, unresolved = true 
   return res.rows;
 }
 
-async function resolveConflict(conflictId, resolution, resolvedBy) {
+async function resolveConflict(conflictId, resolution, resolvedBy, tenantId) {
+  tenantId = requireTenantId(tenantId);
   if (!pool) throw new Error('Database disabled');
   await pool.query(
-    `UPDATE memory_conflicts SET resolution = $1, resolved_by = $2, resolved_at = NOW() WHERE id = $3`,
-    [resolution, resolvedBy, conflictId]
+    `UPDATE memory_conflicts mc SET resolution = $1, resolved_by = $2, resolved_at = NOW()
+     WHERE mc.id = $3 AND EXISTS (
+       SELECT 1 FROM shared_memory a JOIN shared_memory b ON b.id = mc.memory_b_id
+       WHERE a.id = mc.memory_a_id AND a.tenant_id = $4 AND b.tenant_id = $4
+     )`,
+    [resolution, resolvedBy, conflictId, tenantId]
   );
 }
 
 // ─── RELEVANCE SCORING ─────────────────────────────────────────
-async function scoreRelevance(memoryId, contextQuery) {
+async function scoreRelevance(memoryId, contextQuery, tenantId) {
+  tenantId = requireTenantId(tenantId);
   if (!pool) throw new Error('Database disabled');
-  const mem = await readMemory(memoryId);
+  const mem = await readMemory(memoryId, tenantId);
   if (!mem) return 0;
 
   let score = 0;
@@ -247,7 +280,11 @@ async function scoreRelevance(memoryId, contextQuery) {
 
   // Factor 3: Citation count (20%)
   const refCount = await pool.query(
-    `SELECT COUNT(*) FROM memory_references WHERE referenced_memory_id = $1`, [memoryId]
+    `SELECT COUNT(*) FROM memory_references mr
+     JOIN shared_memory source_mem ON source_mem.id = mr.source_memory_id
+     JOIN shared_memory target_mem ON target_mem.id = mr.referenced_memory_id
+     WHERE mr.referenced_memory_id = $1
+       AND source_mem.tenant_id = $2 AND target_mem.tenant_id = $2`, [memoryId, tenantId]
   );
   score += Math.min(parseInt(refCount.rows[0].count) / 10, 1) * 0.2;
 
@@ -256,8 +293,8 @@ async function scoreRelevance(memoryId, contextQuery) {
     try {
       const queryEmb = await getEmbedding(contextQuery);
       const simRes = await pool.query(
-        `SELECT 1 - (embedding <=> $1::vector) AS sim FROM shared_memory WHERE id = $2`,
-        [JSON.stringify(queryEmb), memoryId]
+        `SELECT 1 - (embedding <=> $1::vector) AS sim FROM shared_memory WHERE id = $2 AND tenant_id = $3`,
+        [JSON.stringify(queryEmb), memoryId, tenantId]
       );
       if (simRes.rows[0]) score += parseFloat(simRes.rows[0].sim) * 0.3;
     } catch (e) { /* skip semantic factor */ }
@@ -268,11 +305,12 @@ async function scoreRelevance(memoryId, contextQuery) {
   return Math.min(Math.round(score * 100) / 100, 1);
 }
 
-async function getRelevantMemory(query, { tenantId = 'global', memoryType, limit = 5 } = {}) {
+async function getRelevantMemory(query, { tenantId, memoryType, limit = 5 } = {}) {
+  tenantId = requireTenantId(tenantId);
   const results = await searchMemory(query, { tenantId, limit: limit * 2, memoryType });
   const scored = [];
   for (const mem of results) {
-    const score = await scoreRelevance(mem.id, query);
+    const score = await scoreRelevance(mem.id, query, tenantId);
     scored.push({ ...mem, relevance_score: score });
   }
   return scored.sort((a, b) => b.relevance_score - a.relevance_score).slice(0, limit);
@@ -280,10 +318,14 @@ async function getRelevantMemory(query, { tenantId = 'global', memoryType, limit
 
 // ─── VAULT SYNC ────────────────────────────────────────────────
 async function syncToVault({ id, agentId, agentName, memoryType, title, content, confidence, relatedGraphNodes, tags, tenantId }) {
+  tenantId = requireTenantId(tenantId);
   try {
     const folder = VAULT_FOLDER_MAP[memoryType] || '12-Memory';
-    const fileName = `${agentId}-${memoryType}-${id}.md`;
-    const vaultPath = path.join(VAULT_ROOT, folder, fileName);
+    const safeAgentId = String(agentId || 'agent').replace(/[^A-Za-z0-9_-]/g, '_');
+    const safeMemoryType = String(memoryType || 'memory').replace(/[^A-Za-z0-9_-]/g, '_');
+    const safeId = String(id || uuidv4()).replace(/[^A-Za-z0-9_-]/g, '_');
+    const fileName = `${safeAgentId}-${safeMemoryType}-${safeId}.md`;
+    const vaultPath = path.join(VAULT_ROOT, 'tenants', String(tenantId), folder, fileName);
     fs.mkdirSync(path.dirname(vaultPath), { recursive: true });
 
     const frontmatter = [
@@ -330,7 +372,8 @@ async function syncToVault({ id, agentId, agentName, memoryType, title, content,
 }
 
 // ─── STATS ─────────────────────────────────────────────────────
-async function getStats(tenantId = 'global') {
+async function getStats(tenantId) {
+  tenantId = requireTenantId(tenantId);
   if (!pool) throw new Error('Database disabled');
 
   const total = await pool.query(`SELECT COUNT(*) FROM shared_memory WHERE tenant_id = $1`, [tenantId]);
@@ -341,10 +384,14 @@ async function getStats(tenantId = 'global') {
     `SELECT memory_type, COUNT(*) as count FROM shared_memory WHERE tenant_id = $1 GROUP BY memory_type ORDER BY count DESC`, [tenantId]
   );
   const unresolvedConflicts = await pool.query(
-    `SELECT COUNT(*) FROM memory_conflicts WHERE resolved_at IS NULL`
+    `SELECT COUNT(*) FROM memory_conflicts mc JOIN shared_memory a ON a.id = mc.memory_a_id JOIN shared_memory b ON b.id = mc.memory_b_id WHERE mc.resolved_at IS NULL AND a.tenant_id = $1 AND b.tenant_id = $1`, [tenantId]
   );
   const recentRefs = await pool.query(
-    `SELECT COUNT(*) FROM memory_references WHERE created_at > NOW() - INTERVAL '24 hours'`
+    `SELECT COUNT(*) FROM memory_references mr
+     JOIN shared_memory source_mem ON source_mem.id = mr.source_memory_id
+     JOIN shared_memory target_mem ON target_mem.id = mr.referenced_memory_id
+     WHERE mr.created_at > NOW() - INTERVAL '24 hours'
+       AND source_mem.tenant_id = $1 AND target_mem.tenant_id = $1`, [tenantId]
   );
 
   return {

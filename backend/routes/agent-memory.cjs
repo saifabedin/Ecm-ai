@@ -7,7 +7,8 @@ const agents = require('../agents/memory-agents/index.cjs');
 // ─── WRITE MEMORY ──────────────────────────────────────────────
 router.post('/shared-memory', verifyToken, async (req, res) => {
   try {
-    const { agentId, memoryType, title, content, confidence, tags, graphNodes, tenantId } = req.body;
+    const { agentId, memoryType, title, content, confidence, tags, graphNodes } = req.body;
+    const tenantId = req.user.tenant_id;
     if (!agentId || !memoryType || !title || !content) {
       return res.status(400).json({ success: false, error: 'agentId, memoryType, title, content required' });
     }
@@ -27,7 +28,7 @@ router.post('/shared-memory', verifyToken, async (req, res) => {
       confidence,
       relatedGraphNodes: graphNodes || [],
       tags: tags || [],
-      tenantId: tenantId || 'global',
+      tenantId,
     });
     res.json({ success: true, ...result });
   } catch (err) {
@@ -38,11 +39,12 @@ router.post('/shared-memory', verifyToken, async (req, res) => {
 // ─── READ MEMORY ───────────────────────────────────────────────
 router.get('/shared-memory', verifyToken, async (req, res) => {
   try {
-    const { agentId, memoryType, tenantId, limit, offset } = req.query;
+    const { agentId, memoryType, limit, offset } = req.query;
+    const tenantId = req.user.tenant_id;
     const result = await sm.listMemory({
       agentId,
       memoryType,
-      tenantId: tenantId || 'global',
+      tenantId,
       limit: parseInt(limit) || 50,
       offset: parseInt(offset) || 0,
     });
@@ -54,9 +56,10 @@ router.get('/shared-memory', verifyToken, async (req, res) => {
 
 router.get('/shared-memory/:id', verifyToken, async (req, res) => {
   try {
-    const mem = await sm.readMemory(req.params.id);
+    const tenantId = req.user.tenant_id;
+    const mem = await sm.readMemory(req.params.id, tenantId);
     if (!mem) return res.status(404).json({ success: false, error: 'Not found' });
-    const refs = await sm.getReferences(req.params.id);
+    const refs = await sm.getReferences(req.params.id, tenantId);
     res.json({ success: true, memory: mem, references: refs });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -66,10 +69,11 @@ router.get('/shared-memory/:id', verifyToken, async (req, res) => {
 // ─── SEARCH MEMORY ─────────────────────────────────────────────
 router.post('/shared-memory/search', verifyToken, async (req, res) => {
   try {
-    const { query, tenantId, memoryType, agentId, limit } = req.body;
+    const { query, memoryType, agentId, limit } = req.body;
+    const tenantId = req.user.tenant_id;
     if (!query) return res.status(400).json({ success: false, error: 'query required' });
     const results = await sm.searchMemory(query, {
-      tenantId: tenantId || 'global',
+      tenantId,
       memoryType,
       agentId,
       limit: limit || 10,
@@ -83,10 +87,11 @@ router.post('/shared-memory/search', verifyToken, async (req, res) => {
 // ─── RELEVANT MEMORY (scored) ─────────────────────────────────
 router.post('/shared-memory/relevant', verifyToken, async (req, res) => {
   try {
-    const { query, tenantId, memoryType, limit } = req.body;
+    const { query, memoryType, limit } = req.body;
+    const tenantId = req.user.tenant_id;
     if (!query) return res.status(400).json({ success: false, error: 'query required' });
     const results = await sm.getRelevantMemory(query, {
-      tenantId: tenantId || 'global',
+      tenantId,
       memoryType,
       limit: limit || 5,
     });
@@ -103,7 +108,7 @@ router.post('/shared-memory/reference', verifyToken, async (req, res) => {
     if (!sourceId || !referencedId || !referenceType) {
       return res.status(400).json({ success: false, error: 'sourceId, referencedId, referenceType required' });
     }
-    const refId = await sm.referenceMemory(sourceId, referencedId, referenceType, context);
+    const refId = await sm.referenceMemory(sourceId, referencedId, referenceType, context, req.user.tenant_id);
     res.json({ success: true, id: refId });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -113,7 +118,7 @@ router.post('/shared-memory/reference', verifyToken, async (req, res) => {
 // ─── CITATION ──────────────────────────────────────────────────
 router.get('/shared-memory/:id/cite', verifyToken, async (req, res) => {
   try {
-    const citation = await sm.citeMemory(req.params.id);
+    const citation = await sm.citeMemory(req.params.id, req.user.tenant_id);
     if (!citation) return res.status(404).json({ success: false, error: 'Not found' });
     res.json({ success: true, ...citation });
   } catch (err) {
@@ -127,6 +132,7 @@ router.get('/shared-memory-conflicts', verifyToken, async (req, res) => {
     const { severity, unresolved } = req.query;
     const result = await sm.listConflicts({
       severity,
+      tenantId: req.user.tenant_id,
       unresolved: unresolved !== 'false',
     });
     res.json({ success: true, conflicts: result });
@@ -138,7 +144,7 @@ router.get('/shared-memory-conflicts', verifyToken, async (req, res) => {
 router.post('/shared-memory-conflicts/:id/resolve', verifyToken, async (req, res) => {
   try {
     const { resolution, resolvedBy } = req.body;
-    await sm.resolveConflict(req.params.id, resolution, resolvedBy || 'user');
+    await sm.resolveConflict(req.params.id, resolution, resolvedBy || 'user', req.user.tenant_id);
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -148,7 +154,7 @@ router.post('/shared-memory-conflicts/:id/resolve', verifyToken, async (req, res
 // ─── STATS ─────────────────────────────────────────────────────
 router.get('/shared-memory-stats', verifyToken, async (req, res) => {
   try {
-    const stats = await sm.getStats(req.query.tenantId || 'global');
+    const stats = await sm.getStats(req.user.tenant_id);
     res.json({ success: true, stats });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -158,7 +164,7 @@ router.get('/shared-memory-stats', verifyToken, async (req, res) => {
 // ─── AGENT-SPECIFIC SHORTCUTS ──────────────────────────────────
 router.post('/agent-memory/research', verifyToken, async (req, res) => {
   try {
-    const result = await agents.research.recordResearch(req.body);
+    const result = await agents.research.recordResearch({ ...req.body, tenantId: req.user.tenant_id });
     res.json({ success: true, ...result });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -167,7 +173,7 @@ router.post('/agent-memory/research', verifyToken, async (req, res) => {
 
 router.post('/agent-memory/deployment', verifyToken, async (req, res) => {
   try {
-    const result = await agents.developer.recordDeployment(req.body);
+    const result = await agents.developer.recordDeployment({ ...req.body, tenantId: req.user.tenant_id });
     res.json({ success: true, ...result });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -176,7 +182,7 @@ router.post('/agent-memory/deployment', verifyToken, async (req, res) => {
 
 router.post('/agent-memory/customer-context', verifyToken, async (req, res) => {
   try {
-    const result = await agents.sales.recordCustomerContext(req.body);
+    const result = await agents.sales.recordCustomerContext({ ...req.body, tenantId: req.user.tenant_id });
     res.json({ success: true, ...result });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -185,7 +191,7 @@ router.post('/agent-memory/customer-context', verifyToken, async (req, res) => {
 
 router.post('/agent-memory/automation', verifyToken, async (req, res) => {
   try {
-    const result = await agents.automation.recordAutomationKnowledge(req.body);
+    const result = await agents.automation.recordAutomationKnowledge({ ...req.body, tenantId: req.user.tenant_id });
     res.json({ success: true, ...result });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -194,7 +200,7 @@ router.post('/agent-memory/automation', verifyToken, async (req, res) => {
 
 router.post('/agent-memory/architecture', verifyToken, async (req, res) => {
   try {
-    const result = await agents.architecture.recordArchitecture(req.body);
+    const result = await agents.architecture.recordArchitecture({ ...req.body, tenantId: req.user.tenant_id });
     res.json({ success: true, ...result });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });

@@ -1,17 +1,16 @@
 const { Queue } = require('bullmq');
-const IORedis = require('ioredis');
+const { createRedisConnection } = require('../config/redis.cjs');
 const { getJobTimeout, TIMEOUTS } = require('../config/timeouts.cjs');
 const logger = require('../utils/logger.cjs');
+const { requireTenantId } = require('../utils/tenantContext.cjs');
 
-const connection = new IORedis({
-  host: process.env.REDIS_HOST || 'localhost',
-  port: process.env.REDIS_PORT || 6379,
-  maxRetriesPerRequest: null,
-});
+let aiJobsQueueInstance = null;
 
-const aiJobsQueue = new Queue('ai-jobs', {
-  connection,
-  defaultJobOptions: {
+function getQueue() {
+  if (!aiJobsQueueInstance) {
+    aiJobsQueueInstance = new Queue('ai-jobs', {
+      connection: createRedisConnection(),
+      defaultJobOptions: {
     attempts: 5,
     backoff: {
       type: 'exponential',
@@ -25,11 +24,14 @@ const aiJobsQueue = new Queue('ai-jobs', {
     removeOnFail: {
       count: 5000,
     },
-  },
-});
+      },
+    });
+  }
+  return aiJobsQueueInstance;
+}
 
 async function addJob(jobType, data) {
-  const jobId = data.jobId || `job_${Date.now()}`;
+  const jobId = data?.jobId || `job_${Date.now()}`;
 
   logger.info(`[JobQueue] ENTER addJob jobType=${jobType}`, {
     jobId,
@@ -37,9 +39,13 @@ async function addJob(jobType, data) {
   });
 
   try {
+    // Every producer must attach an explicit tenant before enqueueing. This
+    // central guard protects callers beyond the HTTP orchestrator as well.
+    const tenantId = requireTenantId(data?.tenant_id);
+    const tenantScopedData = { ...data, tenant_id: tenantId };
     const jobTimeout = getJobTimeout(jobType);
 
-    const job = await aiJobsQueue.add(jobType, data, {
+    const job = await getQueue().add(jobType, tenantScopedData, {
       jobId: data.jobId || `job_${Date.now()}`,
       timeout: jobTimeout,
     });
@@ -67,16 +73,40 @@ async function addJob(jobType, data) {
   }
 }
 
-async function getJobStatus(jobId) {
+function isJobOwnedByTenant(job, tenantId) {
+  let verifiedTenantId;
+  try {
+    verifiedTenantId = requireTenantId(tenantId);
+  } catch (_error) {
+    return false;
+  }
+  if (!job || !job.data) return false;
+  try {
+    return requireTenantId(job.data.tenant_id) === verifiedTenantId;
+  } catch (_error) {
+    return false;
+  }
+}
+
+async function getJobStatus(jobId, tenantId) {
+  try {
+    tenantId = requireTenantId(tenantId);
+  } catch (_error) {
+    return { success: false, error: 'Job not found' };
+  }
+  if (typeof jobId !== 'string' || jobId.length === 0 || jobId.length > 200) {
+    return { success: false, error: 'Job not found' };
+  }
   logger.info(`[JobQueue] ENTER getJobStatus jobId=${jobId}`, {
     jobId,
     metadata: { function: 'getJobStatus', type: 'enter' },
   });
 
   try {
-    const job = await aiJobsQueue.getJob(jobId);
+    const job = await getQueue().getJob(jobId);
 
-    if (!job) {
+    // Treat another tenant's job as not found; never disclose its payload or result.
+    if (!isJobOwnedByTenant(job, tenantId)) {
       logger.warn(`[JobQueue] Job not found: ${jobId}`, {
         jobId,
         metadata: { function: 'getJobStatus', type: 'not_found' },
@@ -118,7 +148,8 @@ async function getJobStatus(jobId) {
 }
 
 module.exports = {
-  aiJobsQueue,
+  get aiJobsQueue() { return aiJobsQueueInstance; },
   addJob,
   getJobStatus,
+  isJobOwnedByTenant,
 };

@@ -1,33 +1,24 @@
 const { addJob, getJobStatus } = require('../queues/jobQueue.cjs');
 const logger = require('../utils/logger.cjs');
-const { captureDecisionToVault } = require('../scripts/capture-automations.cjs');
 
 // SECURITY: allowlist of supported job types — reject unknown values early.
 const ALLOWED_JOB_TYPES = new Set([
   'research', 'content', 'image', 'video', 'publish', 'ads', 'tracking', 'optimization',
 ]);
 
-// SECURITY: tenant_id from header must be a short identifier, no shell metachars.
-function sanitizeTenantId(raw) {
-  if (typeof raw !== 'string') return 'default';
-  const trimmed = raw.trim();
-  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(trimmed)) {
-    logger.warn(`[Orchestrator] Rejected unsafe tenant_id, falling back to 'default'`, {
-      metadata: { type: 'input_validation', field: 'tenant_id' },
-    });
-    return 'default';
-  }
-  return trimmed;
-}
+const { requireTenantId } = require('../utils/tenantContext.cjs');
 
 async function runOrchestrator(req, res) {
   const jobId = `job_${Date.now()}`;
   const correlationId = req.correlationId || `corr_${Date.now()}`;
   req.jobId = jobId; // Make jobId available to downstream middleware (e.g., request logger)
 
-  // SECURITY: sanitize tenant_id from header (user.tenant_id comes from JWT — already trusted)
-  const rawTenantId = req.user?.tenant_id || req.headers['x-tenant-id'] || 'default';
-  const tenantId = req.user?.tenant_id ? rawTenantId : sanitizeTenantId(rawTenantId);
+  let tenantId;
+  try {
+    tenantId = requireTenantId(req.user?.tenant_id);
+  } catch (_error) {
+    return res.status(403).json({ success: false, error: 'Verified tenant context required' });
+  }
 
   const input = {
     ...req.body,
@@ -69,15 +60,8 @@ async function runOrchestrator(req, res) {
       });
     }
 
-    if ((req.body.context || '').toLowerCase().includes('architecture')) {
-  captureDecisionToVault(
-    `Job Queued: ${jobType}`,
-    `Queued job ${jobId} of type ${jobType} via orchestrator.`,
-    'medium'
-  );
-}
-
-logger.info(`[Orchestrator] Job queued successfully`, {
+    // Global vault capture is disabled until it can persist verified tenant ownership.
+    logger.info(`[Orchestrator] Job queued successfully`, {
       jobId: queueResult.jobId,
       correlationId,
       metadata: { function: 'runOrchestrator', type: 'queued' },
@@ -106,6 +90,12 @@ logger.info(`[Orchestrator] Job queued successfully`, {
 async function getJobResult(req, res) {
   const { jobId } = req.params;
   const correlationId = req.correlationId || `corr_${Date.now()}`;
+  let tenantId;
+  try {
+    tenantId = requireTenantId(req.user?.tenant_id);
+  } catch (_error) {
+    return res.status(403).json({ success: false, error: 'Verified tenant context required' });
+  }
 
   logger.info(`[Orchestrator] ENTER getJobResult for jobId=${jobId}`, {
     jobId,
@@ -114,7 +104,7 @@ async function getJobResult(req, res) {
   });
 
   try {
-    const result = await getJobStatus(jobId);
+    const result = await getJobStatus(jobId, tenantId);
 
     if (!result.success) {
       logger.warn(`[Orchestrator] Job not found: ${jobId}`, {

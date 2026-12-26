@@ -52,7 +52,7 @@ export default function Settings() {
     if (newPwd.length < 8) return notify('Password must be at least 8 characters', true)
     setSaving(true)
     try {
-      await apiFetch('/auth/change-password', {
+      await apiFetch('/api/auth/change-password', {
         method: 'POST',
         body: JSON.stringify({ currentPassword: currentPwd, newPassword: newPwd }),
       })

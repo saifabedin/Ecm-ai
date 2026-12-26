@@ -2,6 +2,7 @@ const { Queue } = require("bullmq");
 const IORedis = require("ioredis");
 const { uuidv4 } = require("../utils/uuid.cjs");
 const logger = require("../utils/logger.cjs");
+const { requireTenantId } = require("../utils/tenantContext.cjs");
 
 // Use existing Redis connection from worker.cjs pattern
 const connection = new IORedis({
@@ -36,6 +37,7 @@ async function runEngine9(input) {
   const engine = "engine9-delayed-jobs";
 
   try {
+    const tenantId = requireTenantId(input?.tenant_id);
     logger.info(`[Engine9] Starting execution with jobId: ${jobId}`, {
       jobId,
     });
@@ -52,6 +54,7 @@ async function runEngine9(input) {
     const delayedJob = await aiJobsQueue.add(
       `engine9-processing-${Date.now()}`,
       {
+        tenant_id: tenantId,
         engine9JobId: jobId,
         recommendations: recommendations,
         delayMs: delayMs,
