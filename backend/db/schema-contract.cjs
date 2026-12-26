@@ -46,6 +46,13 @@ const CORE_CONTRACT = {
     source_memory_id: ['uuid', 'uuid', 'NO'],
     referenced_memory_id: ['uuid', 'uuid', 'NO'],
   },
+  schema_migrations: {
+    family: ['text', 'text', 'NO'],
+    version: ['integer', 'int4', 'NO'],
+    name: ['text', 'text', 'NO'],
+    checksum: ['character', 'bpchar', 'NO'],
+    applied_at: ['timestamp with time zone', 'timestamptz', 'NO'],
+  },
 };
 
 const REQUIRED_INDEXES = [
@@ -68,9 +75,15 @@ const REQUIRED_CONSTRAINTS = [
   { table: 'brands', name: 'brands_pkey' },
   { table: 'users', name: 'users_pkey' },
   { table: 'shared_memory', name: 'shared_memory_tenant_id_real_check' },
+  { table: 'schema_migrations', name: 'schema_migrations_pkey' },
  ];
 
 const REQUIRED_DEFINITIONS = [
+  { table: 'users', contains: 'FOREIGN KEY (brand_id) REFERENCES brands(brand_id)' },
+  { table: 'engine_jobs', contains: 'FOREIGN KEY (brand_id) REFERENCES brands(brand_id)' },
+  { table: 'agent_logs', contains: 'FOREIGN KEY (brand_id) REFERENCES brands(brand_id)' },
+  { table: 'commands', contains: 'FOREIGN KEY (brand_id) REFERENCES brands(brand_id)' },
+  { table: 'schema_migrations', contains: 'PRIMARY KEY (family, version)' },
   { table: 'memory_conflicts', contains: 'FOREIGN KEY (memory_a_id) REFERENCES shared_memory(id)' },
   { table: 'memory_conflicts', contains: 'FOREIGN KEY (memory_b_id) REFERENCES shared_memory(id)' },
   { table: 'memory_references', contains: 'UNIQUE (source_memory_id, referenced_memory_id, reference_type)' },
