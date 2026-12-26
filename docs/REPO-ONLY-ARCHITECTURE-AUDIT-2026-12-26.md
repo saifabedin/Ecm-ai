@@ -52,7 +52,10 @@
 6. Added Redis environment validation tests.
 7. Updated database inspection notes to state clearly that the application is undeployed and the Neon branch label is not evidence of a running service.
 
-## CI contract
+
+8. Fixed password hashing to avoid bcrypt's 72-byte input truncation: new passwords use a versioned SHA-256-prehash + bcrypt format, and existing raw bcrypt/scrypt hashes remain verifiable and are upgraded after successful login.
+9. Added integration coverage for passwords that differ only after the old 72-byte boundary and for legacy raw-bcrypt hash upgrade.
+\n## CI contract
 
 - Workflow: `.github/workflows/ci.yml`.
 - Push and pull-request checks run lint, syntax, tests, frontend build, and Docker image build.
