@@ -36,8 +36,20 @@ function createAccessToken(user) {
   );
 }
 
+async function hashPassword(password) {
+  // bcrypt truncates inputs after 72 bytes. Hash to a fixed-length SHA-256
+  // digest first so the full validated password contributes to the bcrypt hash.
+  const digest = crypto.createHash('sha256').update(password, 'utf8').digest('hex');
+  return BCRYPT_SHA256_PREFIX + await bcrypt.hash(digest, 12);
+}
+
 async function verifyPassword(password, storedHash) {
   if (typeof storedHash !== 'string') return false;
+  if (storedHash.startsWith(BCRYPT_SHA256_PREFIX)) {
+    const digest = crypto.createHash('sha256').update(password, 'utf8').digest('hex');
+    return bcrypt.compare(digest, storedHash.slice(BCRYPT_SHA256_PREFIX.length));
+  }
+  // Backward compatibility for existing raw bcrypt hashes.
   if (/^\$2[aby]\$/.test(storedHash)) return bcrypt.compare(password, storedHash);
 
   // Legacy local seed format: scrypt:<salt>:<hex digest>.
