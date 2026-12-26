@@ -4,6 +4,8 @@ const windowMs = parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000', 10); // 
 const max = parseInt(process.env.RATE_LIMIT_MAX || '100', 10);
 
 const globalRateLimiter = rateLimit({
+  // Internal n8n callbacks have their own authenticated, higher-throughput limiter.
+  skip: (req) => req.path === '/api/internal/engine-callback',
   windowMs,
   max,
   standardHeaders: true,
@@ -36,6 +38,20 @@ const engineRateLimiter = rateLimit({
   }
 });
 
+
+const callbackRateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (_req, res) => res.status(429).json({
+    success: false,
+    error_code: 'CALLBACK_RATE_LIMIT',
+    message: 'Engine callback rate limit exceeded',
+    timestamp: new Date().toISOString()
+  })
+});
+
 const authRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
@@ -49,4 +65,4 @@ const authRateLimiter = rateLimit({
   })
 });
 
-module.exports = { globalRateLimiter, engineRateLimiter, authRateLimiter };
+module.exports = { globalRateLimiter, engineRateLimiter, authRateLimiter, callbackRateLimiter };
