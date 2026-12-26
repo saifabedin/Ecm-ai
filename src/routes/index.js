@@ -3,6 +3,7 @@ const authRoutes = require('./auth');
 const onboardingRoutes = require('./onboarding');
 const commandRoutes = require('./command');
 const internalRoutes = require('./internal');
+const integrationRoutes = require('./integrations');
 
 // Engine routes
 const dbMigration = require('./engines/db-migration');
@@ -32,6 +33,7 @@ router.use('/command', commandRoutes);
 
 // ─── Service-to-service callbacks (shared secret, no user JWT) ────────────────
 router.use('/internal', internalRoutes);
+router.use('/integrations', integrationRoutes);
 
 // ─── Engine Routes (Level 2 — brand-scoped) ──────────────────────────────────
 router.use('/engines/db-migration',        dbMigration);
