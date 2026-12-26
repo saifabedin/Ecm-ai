@@ -55,6 +55,8 @@
 
 8. Fixed password hashing to avoid bcrypt's 72-byte input truncation: new passwords use a versioned SHA-256-prehash + bcrypt format, and existing raw bcrypt/scrypt hashes remain verifiable and are upgraded after successful login.
 9. Added integration coverage for passwords that differ only after the old 72-byte boundary and for legacy raw-bcrypt hash upgrade.
+10. Removed unsafe n8n health-check POSTs to execution webhooks. Health checks now return `unverified` until a dedicated read-only endpoint exists; `/test` cannot claim success for unverified engines.
+11. Added production CORS allowlisting using `FRONTEND_URL` and comma-separated `ALLOWED_ORIGINS`; production denies unlisted browser origins, while local development remains usable.
 \n## CI contract
 
 - Workflow: `.github/workflows/ci.yml`.
