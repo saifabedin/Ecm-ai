@@ -216,3 +216,5 @@ router.post('/change-password', authenticateJWT, async (req, res, next) => {
 });
 
 module.exports = router;
+module.exports.hashPassword = hashPassword;
+module.exports.verifyPassword = verifyPassword;
