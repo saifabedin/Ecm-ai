@@ -7,6 +7,7 @@ const {
   REQUIRED_DEFINITIONS,
   validateSchemaSnapshot,
   assertExistingColumnTypes,
+  assertExistingConstraintContract,
 } = require('../backend/db/schema-contract.cjs');
 
 function validSnapshot() {
@@ -85,4 +86,19 @@ test('pre-DDL drift preflight allows absent tables and additive columns for migr
     },
   };
   await assert.doesNotReject(assertExistingColumnTypes(client));
+});
+
+
+test('pre-DDL constraint preflight rejects missing tenant foreign keys on existing tables', async () => {
+  const client = { async query() { return { rows: [
+    { table_name: 'users', constraint_name: 'users_pkey', definition: 'PRIMARY KEY (user_id)' },
+  ] }; } };
+  await assert.rejects(assertExistingConstraintContract(client, ['users']), /constraint preflight failed before DDL/);
+});
+
+test('pre-DDL constraint preflight rejects an existing weak global-memory check', async () => {
+  const client = { async query() { return { rows: [
+    { table_name: 'shared_memory', constraint_name: 'shared_memory_tenant_id_real_check', definition: "CHECK (btrim(tenant_id) <> '' AND lower(tenant_id) <> 'global')" },
+  ] }; } };
+  await assert.rejects(assertExistingConstraintContract(client, ['shared_memory']), /does not reject global and default/);
 });
