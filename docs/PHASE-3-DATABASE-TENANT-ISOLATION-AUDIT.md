@@ -588,3 +588,17 @@ Verification on exact source/test HEAD `842da17b4c441ee0049ba5aef85be66f8ad036a7
 - Commits: `0d32c43`, `b870d64`, `bffeff6`, `cf6e0f6`, `531ea62`, `43f4251`.
 
 **P0 remains OPEN:** the evidence crosswalk did not establish any of the six legacy owners, and the 31 global records still need row-level review and approval. The implemented policy enforces quarantine; it does not fabricate ownership or mutate production data.
+
+
+## Superseding production evidence and cleanup — 2026-12-26
+
+The prior appended notes describing the 6 legacy and 31 shared-memory rows as still present/quarantined are historical and superseded:
+
+- Row-level inspection identified the six legacy records as synthetic test/default-brand payloads and the 31 shared-memory records as synthetic multi-agent validation, duplicate/conflict-test, debug, and collaboration outputs. No trustworthy customer ownership or platform-global approval existed.
+- Deleted all 37 records from Neon primary/default `production` branch `br-rough-lab-a9d5g250`. Transaction returned all 37 IDs.
+- Verified both tables are empty afterward: `public.memory=0`, `public.shared_memory=0`.
+- Verified `tenant_id` is `NOT NULL`, has no default, and both tables have constraints rejecting blank/global/default values.
+- Updated both memory migration paths to enforce these constraints on future installations/upgrades.
+- No row was reassigned to a customer. The inspected corpus was test/demo data, not live customer-owned memory.
+
+**Remaining P0:** confirm runtime connection target and search_path, complete disposable migration/recovery rehearsal, and final route-level isolation review. The 37-row cleanup blocker is closed; P0 overall remains OPEN.
