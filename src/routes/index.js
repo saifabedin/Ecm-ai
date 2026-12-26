@@ -2,6 +2,7 @@ const { Router } = require('express');
 const authRoutes = require('./auth');
 const onboardingRoutes = require('./onboarding');
 const commandRoutes = require('./command');
+const internalRoutes = require('./internal');
 
 // Engine routes
 const dbMigration = require('./engines/db-migration');
@@ -28,6 +29,9 @@ router.use('/onboarding', onboardingRoutes);
 
 // ─── Command Layer (Level 1+) ─────────────────────────────────────────────────
 router.use('/command', commandRoutes);
+
+// ─── Service-to-service callbacks (shared secret, no user JWT) ────────────────
+router.use('/internal', internalRoutes);
 
 // ─── Engine Routes (Level 2 — brand-scoped) ──────────────────────────────────
 router.use('/engines/db-migration',        dbMigration);
