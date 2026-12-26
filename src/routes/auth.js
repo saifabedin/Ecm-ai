@@ -49,8 +49,12 @@ async function verifyPassword(password, storedHash) {
     const digest = crypto.createHash('sha256').update(password, 'utf8').digest('hex');
     return bcrypt.compare(digest, storedHash.slice(BCRYPT_SHA256_PREFIX.length));
   }
-  // Backward compatibility for existing raw bcrypt hashes.
-  if (/^\$2[aby]\$/.test(storedHash)) return bcrypt.compare(password, storedHash);
+  // Legacy raw bcrypt cannot distinguish passwords sharing the first 72 bytes.
+  // Reject oversized inputs rather than silently authenticating a truncated value.
+  if (/^\$2[aby]\$/.test(storedHash)) {
+    if (Buffer.byteLength(password, 'utf8') > 72) return false;
+    return bcrypt.compare(password, storedHash);
+  }
 
   // Legacy local seed format: scrypt:<salt>:<hex digest>.
   const parts = storedHash.split(':');
