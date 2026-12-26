@@ -1,5 +1,14 @@
-const { Worker } = require('bullmq');
 require('../initEnv.cjs');
+
+// Quarantine the legacy string-tenant worker until it is migrated to the active UUID-brand schema.
+if (process.env.ECM_ENABLE_LEGACY_BULLMQ_WORKER !== 'true') {
+  throw new Error(
+    'LEGACY_BULLMQ_WORKER_QUARANTINED: this worker still uses legacy tenant_id/logs/memory contracts. ' +
+    'Do not enable it against the active UUID-brand API database.'
+  );
+}
+
+const { Worker } = require('bullmq');
 const { createRedisConnection } = require('../config/redis.cjs');
 const { runMasterAgent } = require('../agents/masterAgent.cjs');
 const { logJob } = require('../db/logs.cjs');

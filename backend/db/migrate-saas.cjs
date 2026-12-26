@@ -3,10 +3,13 @@ const dotenv = require('dotenv');
 const { join } = require('path');
 dotenv.config({ path: join(__dirname, '../.env') });
 
-const pool = require('./client.cjs');
+const { createDatabasePool } = require('./postgres.cjs');
+const { assertLegacyIntegerMigrationAllowed } = require('./legacy-migration-guard.cjs');
+const pool = createDatabasePool({ purpose: 'migration' });
 const { isPostgresIntegerColumn } = require('./schema-guard.cjs');
 
 async function migrateSaas() {
+  assertLegacyIntegerMigrationAllowed();
   if (!pool) {
     console.log('⚠️ Database disabled - skipping migration');
     return;

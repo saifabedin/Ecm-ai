@@ -155,16 +155,14 @@ test('legacy migration uses one checked-out client and rolls back DDL failures',
 });
 
 
-test('shared-memory migration uses one transaction and rolls back DDL failures', () => {
+test('shared-memory migration delegates to the versioned transactional registry', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const migration = fs.readFileSync(path.join(__dirname, '../backend/db/migrate-shared-memory.cjs'), 'utf8');
-  assert.ok(migration.includes('const client = await poolOverride.connect()'));
-  assert.ok(migration.includes('await client.query("BEGIN")'));
-  assert.ok(migration.includes('await client.query("COMMIT")'));
-  assert.ok(migration.includes('await client.query("ROLLBACK")'));
+  assert.ok(migration.includes('runMigrationRegistry'));
+  assert.ok(migration.includes("family: 'shared-memory'"));
+  assert.ok(migration.includes('assertSharedMemoryPreflight(client)'));
   assert.ok(migration.includes('client.release()'));
-  assert.equal(migration.includes('await pool.query('), false);
 });
 
 

@@ -2,7 +2,8 @@ const { Router } = require('express');
 const { authenticateJWT } = require('../middleware/auth');
 const { requireBrandId, verifyBrandOwnership } = require('../middleware/brandId');
 const { success, createError } = require('../utils/response');
-const { triggerWorkflow, pingAllEngines } = require('../utils/n8n');
+const { pingAllEngines } = require('../utils/n8n');
+const { dispatchEngineJob } = require('../services/engineJobs');
 const { query } = require('../config/db');
 const planner = require('../agents/planner');
 const logger = require('../utils/logger');
@@ -105,26 +106,25 @@ async function handlePlan(brand_id, args, user) {
 async function handleDeploy(brand_id, args, user) {
   if (!args.engine_id) throw new Error('/deploy requires args.engine_id');
 
-  const { job_id, webhook_url } = await triggerWorkflow(
-    args.engine_id,
+  const { job_id } = await dispatchEngineJob({
+    slug: args.engine_id,
     brand_id,
-    { input: args.input || {}, triggered_by: user.user_id, mode: 'deploy' }
-  );
+    payload: { input: args.input || {}, mode: 'deploy' },
+    initiated_by: user.user_id,
+  });
 
   return {
     command:     '/deploy',
     brand_id,
     engine_id:   args.engine_id,
     job_id,
-    webhook_url,
     status:      'queued',
     note:        `Engine "${args.engine_id}" triggered. Poll /api/engines/${args.engine_id}/status/${job_id} for result.`
   };
 }
 
 // ─── /test ────────────────────────────────────────────────────────────────────
-// Runs a test ping on a specific engine (or all engines if no engine_id given).
-// Validates that: HTTP 2xx received AND response contains brand_id.
+// Reports safe engine readiness for one or all engines without invoking workflows.
 //
 // args: { engine_id?: string }
 async function handleTest(brand_id, args) {
@@ -148,7 +148,7 @@ async function handleTest(brand_id, args) {
     brand_id,
     summary,
     engines,
-    passed:   summary.error === 0
+    passed:   summary.error === 0 && summary.unconfigured === 0 && summary.unverified === 0
   };
 }
 
@@ -167,11 +167,15 @@ async function handleOptimize(brand_id, args) {
     [brand_id]
   );
 
-  const { job_id } = await triggerWorkflow('optimization-spider', brand_id, {
-    agent_logs:    logsResult.rows,
-    context:       args.context || {},
-    analysis_mode: 'auto',
-    triggered_by:  '/optimize command'
+  const { job_id } = await dispatchEngineJob({
+    slug: 'optimization-spider',
+    brand_id,
+    payload: {
+      agent_logs: logsResult.rows,
+      context: args.context || {},
+      analysis_mode: 'auto',
+      triggered_by: '/optimize command',
+    },
   });
 
   return {

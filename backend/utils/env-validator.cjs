@@ -5,8 +5,6 @@ const logger = require('./logger.cjs');
 const REQUIRED_ENV = {
   // Auth & data (REQUIRED)
   DATABASE_URL: { required: true,  label: 'Neon PostgreSQL connection string' },
-  REDIS_HOST:   { required: true,  label: 'Redis host' },
-  REDIS_PORT:   { required: false, label: 'Redis port' },
   JWT_SECRET:   { required: true,  label: 'JWT signing secret' },
 
   // AI providers (WARN — engine may degrade gracefully)
@@ -22,12 +20,12 @@ const REQUIRED_ENV = {
   ALLOWED_ORIGINS:      { required: false, label: 'CORS allowed origins' },
 };
 
-function validateRequiredEnv() {
+function validateRequiredEnv(env = process.env) {
   const missing = [];
   const warnings = [];
 
   for (const [key, spec] of Object.entries(REQUIRED_ENV)) {
-    if (!process.env[key] || process.env[key].trim() === '') {
+    if (!env[key] || env[key].trim() === '') {
       const msg = `Missing env var: ${key} (${spec.label})`;
       if (spec.required) {
         missing.push(msg);
@@ -37,6 +35,16 @@ function validateRequiredEnv() {
         logger.warn(msg,  { metadata: { type: 'env_validation', severity: 'warning', envVar: key } });
       }
     }
+  }
+
+  // Redis supports either a complete REDIS_URL or host/port configuration.
+  // Do not require REDIS_HOST when the URL-based connection is configured.
+  const hasRedisUrl = typeof env.REDIS_URL === 'string' && env.REDIS_URL.trim() !== '';
+  const hasRedisHost = typeof env.REDIS_HOST === 'string' && env.REDIS_HOST.trim() !== '';
+  if (!hasRedisUrl && !hasRedisHost) {
+    const msg = 'Missing env var: REDIS_URL or REDIS_HOST (Redis connection)';
+    missing.push(msg);
+    logger.error(msg, { metadata: { type: 'env_validation', severity: 'critical', envVar: 'REDIS_URL|REDIS_HOST' } });
   }
 
   return { missing, warnings, ok: missing.length === 0 };

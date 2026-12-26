@@ -16,6 +16,7 @@ const scryptAsync = promisify(crypto.scrypt);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
+const BCRYPT_SHA256_PREFIX = 'bcrypt-sha256:';
 
 function validatePassword(password) {
   return typeof password === 'string' &&
@@ -35,9 +36,25 @@ function createAccessToken(user) {
   );
 }
 
+async function hashPassword(password) {
+  // bcrypt truncates inputs after 72 bytes. Hash to a fixed-length SHA-256
+  // digest first so the full validated password contributes to the bcrypt hash.
+  const digest = crypto.createHash('sha256').update(password, 'utf8').digest('hex');
+  return BCRYPT_SHA256_PREFIX + await bcrypt.hash(digest, 12);
+}
+
 async function verifyPassword(password, storedHash) {
-  if (typeof storedHash !== 'string') return false;
-  if (/^\$2[aby]\$/.test(storedHash)) return bcrypt.compare(password, storedHash);
+  if (typeof password !== 'string' || typeof storedHash !== 'string') return false;
+  if (storedHash.startsWith(BCRYPT_SHA256_PREFIX)) {
+    const digest = crypto.createHash('sha256').update(password, 'utf8').digest('hex');
+    return bcrypt.compare(digest, storedHash.slice(BCRYPT_SHA256_PREFIX.length));
+  }
+  // Legacy raw bcrypt cannot distinguish passwords sharing the first 72 bytes.
+  // Reject oversized inputs rather than silently authenticating a truncated value.
+  if (/^\$2[aby]\$/.test(storedHash)) {
+    if (Buffer.byteLength(password, 'utf8') > 72) return false;
+    return bcrypt.compare(password, storedHash);
+  }
 
   // Legacy local seed format: scrypt:<salt>:<hex digest>.
   const parts = storedHash.split(':');
@@ -84,7 +101,7 @@ router.post('/register', authRateLimiter, async (req, res, next) => {
   let client;
   let transactionOpen = false;
   try {
-    const passwordHash = await bcrypt.hash(password, 12);
+    const passwordHash = await hashPassword(password);
     client = await pool.connect();
     await client.query('BEGIN');
     transactionOpen = true;
@@ -129,7 +146,7 @@ router.post('/login', authRateLimiter, async (req, res, next) => {
   const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   const password = req.body.password;
 
-  if (!email || !password) return next(createError('VALIDATION_ERROR', 'email and password are required', 400));
+  if (!email || typeof password !== 'string' || !password) return next(createError('VALIDATION_ERROR', 'email and password are required', 400));
   if (!pool) return next(createError('AUTH_UNAVAILABLE', 'Authentication database is unavailable', 503));
   if (!process.env.JWT_SECRET) return next(createError('AUTH_CONFIG_ERROR', 'Authentication service is not configured', 500));
 
@@ -150,9 +167,9 @@ router.post('/login', authRateLimiter, async (req, res, next) => {
       return next(createError('INVALID_CREDENTIALS', 'Invalid email or password', 401));
     }
 
-    // Upgrade legacy scrypt seed hashes after a successful login.
-    if (user.password_hash.startsWith('scrypt:')) {
-      const upgradedHash = await bcrypt.hash(password, 12);
+    // Upgrade legacy scrypt and raw bcrypt hashes after a successful login.
+    if (user.password_hash.startsWith('scrypt:') || /^\$2[aby]\$/.test(user.password_hash)) {
+      const upgradedHash = await hashPassword(password);
       await pool.query(
         'UPDATE users SET password_hash = $1 WHERE user_id = $2 AND password_hash = $3',
         [upgradedHash, user.user_id, user.password_hash]
@@ -173,7 +190,7 @@ router.post('/login', authRateLimiter, async (req, res, next) => {
 
 router.post('/change-password', authenticateJWT, async (req, res, next) => {
   const { currentPassword, newPassword } = req.body || {};
-  if (!currentPassword || !validatePassword(newPassword)) {
+  if (typeof currentPassword !== 'string' || !currentPassword || !validatePassword(newPassword)) {
     return next(createError('VALIDATION_ERROR', 'Current password and a new password of 8–128 characters are required', 400));
   }
   if (!pool) return next(createError('AUTH_UNAVAILABLE', 'Authentication database is unavailable', 503));
@@ -190,7 +207,7 @@ router.post('/change-password', authenticateJWT, async (req, res, next) => {
       return next(createError('INVALID_CREDENTIALS', 'Current password is incorrect', 401));
     }
 
-    const passwordHash = await bcrypt.hash(newPassword, 12);
+    const passwordHash = await hashPassword(newPassword);
     await pool.query(
       'UPDATE users SET password_hash = $1 WHERE user_id = $2 AND brand_id = $3',
       [passwordHash, req.user.user_id, req.user.brand_id]
@@ -203,3 +220,5 @@ router.post('/change-password', authenticateJWT, async (req, res, next) => {
 });
 
 module.exports = router;
+module.exports.hashPassword = hashPassword;
+module.exports.verifyPassword = verifyPassword;

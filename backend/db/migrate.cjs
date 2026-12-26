@@ -4,10 +4,13 @@ const { join } = require('path');
 // Load .env from backend directory FIRST
 dotenv.config({ path: join(__dirname, '../.env') });
 
-const pool = require('./client.cjs');
+const { createDatabasePool } = require('./postgres.cjs');
+const { assertLegacyIntegerMigrationAllowed } = require('./legacy-migration-guard.cjs');
+const pool = createDatabasePool({ purpose: 'migration' });
 const { hasLegacyIntegerIdentitySchema, hasLegacyMemoryOwnershipSchema } = require('./schema-guard.cjs');
 
 async function migrate() {
+  assertLegacyIntegerMigrationAllowed();
   if (!pool) {
     console.log("⚠️ Database disabled - skipping migration");
     return;

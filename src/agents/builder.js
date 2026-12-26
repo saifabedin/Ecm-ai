@@ -8,7 +8,7 @@
  */
 
 const { v4: uuidv4 } = require('uuid');
-const { triggerWorkflow } = require('../utils/n8n');
+const { dispatchEngineJob } = require('../services/engineJobs');
 const { query } = require('../config/db');
 const logger = require('../utils/logger');
 
@@ -32,27 +32,22 @@ async function executeSubtask({ brand_id, engine_slug, input = {}, plan_id, step
   let error_msg = null;
 
   try {
-    const result = await triggerWorkflow(engine_slug, brand_id, {
-      ...input,
-      plan_id,
-      step,
-      execution_id
+    const result = await dispatchEngineJob({
+      slug: engine_slug,
+      brand_id,
+      payload: {
+        ...input,
+        plan_id,
+        step,
+        execution_id,
+      },
+      initiated_by: 'builder-agent',
     });
     job_id = result.job_id;
     status = 'queued';
   } catch (err) {
     error_msg = err.message;
     logger.error('Builder subtask failed', { brand_id, engine_slug, error: err.message });
-  }
-
-  // Persist to engine_jobs
-  if (job_id) {
-    await query(
-      `INSERT INTO engine_jobs (job_id, brand_id, engine_slug, status, payload, created_at)
-       VALUES ($1, $2, $3, 'queued', $4, NOW())
-       ON CONFLICT (job_id) DO NOTHING`,
-      [job_id, brand_id, engine_slug, JSON.stringify({ input, plan_id, step })]
-    ).catch(err => logger.warn('Builder engine_jobs insert failed', { error: err.message }));
   }
 
   // Log execution to agent_logs

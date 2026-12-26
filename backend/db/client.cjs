@@ -1,19 +1,10 @@
-const pkg = require("pg");
-const { Pool } = pkg;
+const { createDatabasePool } = require('./postgres.cjs');
 
-let pool = null;
+const pool = createDatabasePool({ purpose: 'runtime' });
 
-if (process.env.DATABASE_URL) {
-  pool = new Pool({
-    connectionString: process.env.DATABASE_URL,
-    ssl: process.env.DB_SSL === 'false'
-      ? false
-      : process.env.NODE_ENV === 'production'
-        ? { rejectUnauthorized: true }
-        : { rejectUnauthorized: false },
-  });
-} else {
-  console.log("⚠️ DATABASE_URL missing — DB disabled");
-}
+pool.on('error', (error) => {
+  // Do not log connection strings, credentials, or query parameters.
+  console.error('[db] Unexpected PostgreSQL pool error:', error.message);
+});
 
 module.exports = pool;

@@ -9,22 +9,10 @@
 
 require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env') });
 
-const { Pool } = require('pg');
+const { createDatabasePool } = require('../../backend/db/postgres.cjs');
+const { runMigrationRegistry } = require('../../backend/db/migration-registry.cjs');
+const { assertExistingColumnTypes, assertExistingConstraintContract } = require('../../backend/db/schema-contract.cjs');
 
-const connString = process.env.NEON_DATABASE_URL || process.env.DATABASE_URL;
-if (!connString) {
-  console.error('[migrate] FATAL: NEON_DATABASE_URL is not set.');
-  process.exit(1);
-}
-
-const pool = new Pool({
-  connectionString: connString,
-  ssl: process.env.DB_SSL === 'true' || (process.env.NODE_ENV === 'production' && process.env.DB_SSL !== 'false')
-    ? { rejectUnauthorized: false }
-    : false,
-  max: 1,
-  connectionTimeoutMillis: 10000
-});
 
 // ─── Migration Steps ──────────────────────────────────────────────────────────
 // Executed in order inside a single transaction. All idempotent (IF NOT EXISTS).
@@ -297,16 +285,21 @@ async function runMigrationSteps(client, migrationSteps, onStep = () => {}) {
 }
 
 async function migrate() {
+  const pool = createDatabasePool({ purpose: 'migration' });
   const client = await pool.connect();
   console.log('[migrate] Connected to Neon (direct). Running migrations...\n');
 
   try {
     // Validate existing identity tables before any DDL.
     await assertCompatibleSchema(client);
-    await runMigrationSteps(client, steps, (step) => {
+    await assertExistingColumnTypes(client);
+    await assertExistingConstraintContract(client);
+    const result = await runMigrationRegistry(client, [
+      { family: 'uuid-brand', version: 1, name: 'uuid-brand-baseline', steps },
+    ], (step) => {
       process.stdout.write(`  ⏳  ${step.name} ... `);
     });
-    console.log(`\n[migrate] ✅  ${steps.length} steps completed successfully.`);
+    console.log(`\n[migrate] ✅  Applied: ${result.applied.length}; already current: ${result.skipped.length}.`);
   } catch (err) {
     console.error('\n[migrate] ❌  Migration failed — transaction rolled back when begun.');
     console.error(`           Step: ${err.hint || ''}`);
@@ -320,4 +313,4 @@ async function migrate() {
 
 if (require.main === module) migrate();
 
-module.exports = { migrate, assertCompatibleSchema, runMigrationSteps };
+module.exports = { migrate, assertCompatibleSchema, runMigrationSteps, runMigrationRegistry, steps };

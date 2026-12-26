@@ -2,7 +2,7 @@ const { Router } = require('express');
 const { authenticateJWT } = require('../middleware/auth');
 const { requireBrandId, verifyBrandOwnership } = require('../middleware/brandId');
 const { engineRateLimiter } = require('../middleware/rateLimiter');
-const { triggerWorkflow } = require('./n8n');
+const { dispatchEngineJob } = require('../services/engineJobs');
 const { success, createError } = require('./response');
 const { query } = require('../config/db');
 
@@ -25,15 +25,11 @@ function createEngineRouter(config) {
       const { input = {}, options = {} } = req.body;
       const brand_id = req.brand_id;
 
-      const { job_id } = await triggerWorkflow(config.slug, brand_id, { input, options });
-
-      // Persist job to DB for status tracking
-      await query(
-        `INSERT INTO engine_jobs (job_id, brand_id, engine_slug, status, created_at)
-         VALUES ($1, $2, $3, 'queued', NOW())
-         ON CONFLICT (job_id) DO NOTHING`,
-        [job_id, brand_id, config.slug]
-      ).catch(() => {}); // Non-fatal — DB may not be migrated yet
+      const { job_id } = await dispatchEngineJob({
+        slug: config.slug,
+        brand_id,
+        payload: { input, options },
+      });
 
       return success(res, {
         brand_id,

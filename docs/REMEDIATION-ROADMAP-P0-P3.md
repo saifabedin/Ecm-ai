@@ -254,3 +254,17 @@ The prior 2026-12-25 quarantine-only notes below are historical and are supersed
 - Latest CI run 51758438478 passed lint, syntax, PostgreSQL-backed tests, frontend build, and Docker build before the latest migration hardening commits; rerun CI after those commits.
 
 **P0 remains OPEN** for runtime-to-Neon target/search_path verification, disposable migration/recovery rehearsal, and final tenant-sensitive route review. The 37-row cleanup/provenance blocker is resolved by deletion.
+
+
+## P1 execution update — 2026-12-26
+
+P0 implementation was merged to `main` as `9b19bd5b3d44485f4491182512d2843770ad8674`; post-merge CI run `51933545763` passed lint, syntax, PostgreSQL tests, frontend build and Docker build. The deleted AWS runtime is explicitly out of scope; historical connection values are unknown and not a P1 blocker for a clean future deployment.
+
+P1 work has started on `repair/phase-1-db-architecture`:
+- Added shared PostgreSQL pool/config factory `backend/db/postgres.cjs`.
+- Refactored API, worker DB client, active UUID migration, guarded seed, and legacy migration CLIs to use the shared contract.
+- Runtime uses `DATABASE_URL`; production migration uses `NEON_DATABASE_URL`; only disposable CI may fall back to loopback `DATABASE_URL`.
+- Remote production connections require verified TLS; disabling TLS for a remote production host fails closed.
+- Added `tests/postgres-connection-contract.test.cjs` and `docs/P1-DATABASE-ARCHITECTURE-EXECUTION.md`.
+
+Still pending before P1 can pass: authoritative migration registry/checksums, schema drift contract, migration family quarantine/delegation, and fresh/upgrade/idempotency/drift PostgreSQL tests. Do not merge P1 until all are complete and exact-head CI is green.
