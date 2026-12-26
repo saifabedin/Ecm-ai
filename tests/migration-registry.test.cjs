@@ -21,11 +21,11 @@ function createMockClient() {
       if (normalized === 'ROLLBACK') { inTransaction = false; return { rows: [] }; }
       if (normalized.startsWith('SELECT pg_advisory_xact_lock')) return { rows: [] };
       if (normalized.startsWith('SELECT name, checksum FROM public.schema_migrations')) {
-        const row = applied.get(params[0]);
+        const row = applied.get(params[0] + ':' + params[1]);
         return { rows: row ? [{ ...row }] : [] };
       }
       if (normalized.startsWith('INSERT INTO public.schema_migrations')) {
-        applied.set(params[0], { name: params[1], checksum: params[2] });
+        applied.set(params[0] + ':' + params[1], { name: params[2], checksum: params[3] });
         return { rows: [] };
       }
       if (normalized === 'INVALID DDL') throw new Error('simulated DDL failure');
@@ -38,6 +38,7 @@ function createMockClient() {
 
 const baseline = {
   version: 1,
+  family: 'uuid-brand',
   name: 'uuid-brand-baseline',
   steps: [
     { name: 'create tenant anchor', sql: 'CREATE TABLE brands (brand_id uuid PRIMARY KEY)' },
@@ -78,7 +79,7 @@ test('registry rejects edited checksum for an already applied version before run
     ...baseline,
     steps: [{ ...baseline.steps[0], sql: 'CREATE TABLE brands (brand_id text)' }, baseline.steps[1]],
   };
-  await assert.rejects(runMigrationRegistry(client, [changed]), /Migration drift detected at version 1/);
+  await assert.rejects(runMigrationRegistry(client, [changed]), /Migration drift detected in family uuid-brand at version 1/);
   assert.equal(client.executed.length, 2);
   assert.equal(client.inTransaction, false);
 });
