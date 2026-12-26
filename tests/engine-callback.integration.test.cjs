@@ -13,8 +13,8 @@ let baseUrl;
 let originalSecret;
 
 before(async () => {
-  originalSecret = process.env.N8N_CALLBACK_SECRET;
-  process.env.N8N_CALLBACK_SECRET = CALLBACK_SECRET;
+  originalSecret = process.env.ENGINE_CALLBACK_SECRET;
+  process.env.ENGINE_CALLBACK_SECRET = CALLBACK_SECRET;
   server = app.listen(0);
   await new Promise((resolve, reject) => {
     server.once('listening', resolve);
@@ -29,8 +29,8 @@ after(async () => {
       server.close(error => error ? reject(error) : resolve());
     });
   }
-  if (originalSecret === undefined) delete process.env.N8N_CALLBACK_SECRET;
-  else process.env.N8N_CALLBACK_SECRET = originalSecret;
+  if (originalSecret === undefined) delete process.env.ENGINE_CALLBACK_SECRET;
+  else process.env.ENGINE_CALLBACK_SECRET = originalSecret;
   await closeTestResources();
 });
 
@@ -62,17 +62,15 @@ async function callback(body, secret = CALLBACK_SECRET) {
   return { status: response.status, body: await response.json() };
 }
 
-test('n8n callback authenticates, updates only the owning brand job, and is idempotent', async () => {
+test('engine callback authenticates, updates only the owning brand job, and is idempotent', async () => {
   const brandA = await createBrand('Callback Brand A');
   const brandB = await createBrand('Callback Brand B');
   const jobId = await createJob(brandA);
 
   const missingSecret = await callback({ job_id: jobId, brand_id: brandA, status: 'running' }, null);
   assert.equal(missingSecret.status, 401);
-
   const wrongSecret = await callback({ job_id: jobId, brand_id: brandA, status: 'running' }, 'wrong-secret');
   assert.equal(wrongSecret.status, 401);
-
   const crossBrand = await callback({ job_id: jobId, brand_id: brandB, status: 'running' });
   assert.equal(crossBrand.status, 404);
 
@@ -115,13 +113,12 @@ test('n8n callback authenticates, updates only the owning brand job, and is idem
   assert.equal(stored.rows[0].error, null);
 });
 
-test('n8n callback records failure state and rejects malformed payloads', async () => {
+test('engine callback records failure state and rejects malformed payloads', async () => {
   const brandId = await createBrand('Callback Failure Brand');
   const jobId = await createJob(brandId);
 
   const invalidStatus = await callback({ job_id: jobId, brand_id: brandId, status: 'completed' });
   assert.equal(invalidStatus.status, 400);
-
   const missingError = await callback({ job_id: jobId, brand_id: brandId, status: 'failed' });
   assert.equal(missingError.status, 400);
 
