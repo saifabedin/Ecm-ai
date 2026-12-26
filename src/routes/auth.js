@@ -163,7 +163,7 @@ router.post('/login', authRateLimiter, async (req, res, next) => {
       return next(createError('INVALID_CREDENTIALS', 'Invalid email or password', 401));
     }
 
-    // Upgrade legacy scrypt seed hashes after a successful login.
+    // Upgrade legacy scrypt and raw bcrypt hashes after a successful login.
     if (user.password_hash.startsWith('scrypt:') || /^\$2[aby]\$/.test(user.password_hash)) {
       const upgradedHash = await hashPassword(password);
       await pool.query(
