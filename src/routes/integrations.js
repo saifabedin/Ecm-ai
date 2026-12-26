@@ -60,9 +60,7 @@ function clearStateCookie(res, config) {
 }
 
 function redirectFrontend(res, config, status, reason) {
-  const url = new URL(buildFrontendResultUrl(config, status));
-  if (reason) url.searchParams.set('reason', reason);
-  return res.redirect(303, url.toString());
+  return res.redirect(303, buildFrontendResultUrl(config, status, reason));
 }
 
 async function recordAudit(brandId, userId, eventType, outcome, metadata = {}) {
