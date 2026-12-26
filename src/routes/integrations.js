@@ -1,6 +1,7 @@
 'use strict';
 
 const { Router } = require('express');
+const crypto = require('node:crypto');
 const rateLimit = require('express-rate-limit');
 const { pool, query } = require('../config/db');
 const { authenticateJWT } = require('../middleware/auth');
@@ -24,6 +25,7 @@ const {
   getMetaAdAccounts,
   normalizeMetaAccount,
   createMetaClient,
+  verifyMetaSignedRequest,
   buildFrontendResultUrl,
 } = require('../services/metaOAuth');
 
@@ -108,6 +110,78 @@ function publicConnection(row) {
     assets: [],
   };
 }
+
+async function deleteMetaUserData(providerUserId) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const connections = await client.query(
+      `SELECT id FROM oauth_connections
+       WHERE provider = 'meta' AND provider_user_id = $1
+       FOR UPDATE`,
+      [providerUserId]
+    );
+    const connectionIds = connections.rows.map(row => row.id);
+    if (connectionIds.length) {
+      await client.query(
+        `DELETE FROM oauth_audit_events
+         WHERE provider = 'meta' AND metadata->>'connection_id' = ANY($1::text[])`,
+        [connectionIds]
+      );
+      await client.query(
+        `DELETE FROM oauth_connections
+         WHERE provider = 'meta' AND id = ANY($1::uuid[])`,
+        [connectionIds]
+      );
+    }
+    await client.query('COMMIT');
+    return connectionIds.length;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+function readMetaSignedRequest(req, config) {
+  const signedRequest = req.body?.signed_request;
+  return verifyMetaSignedRequest(signedRequest, config.appSecret);
+}
+
+// Meta calls these public endpoints server-to-server. Meta signs the payload;
+// no user JWT or browser cookie is expected.
+router.post('/meta/deauthorize', async (req, res) => {
+  let config;
+  try { config = getMetaConfig(); } catch { return res.status(503).json({ error: 'META_CALLBACK_NOT_CONFIGURED' }); }
+  if (!config.enabled) return res.status(503).json({ error: 'META_CALLBACK_DISABLED' });
+  try {
+    const { userId } = readMetaSignedRequest(req, config);
+    await deleteMetaUserData(userId);
+    return res.status(200).json({ success: true });
+  } catch {
+    return res.status(400).json({ error: 'INVALID_META_SIGNED_REQUEST' });
+  }
+});
+
+router.post('/meta/data-deletion', async (req, res) => {
+  let config;
+  try { config = getMetaConfig(); } catch { return res.status(503).json({ error: 'META_CALLBACK_NOT_CONFIGURED' }); }
+  if (!config.enabled) return res.status(503).json({ error: 'META_CALLBACK_DISABLED' });
+  try {
+    const { userId } = readMetaSignedRequest(req, config);
+    await deleteMetaUserData(userId);
+    const confirmationCode = crypto.randomUUID();
+    const statusUrl = new URL(config.frontendUrl);
+    statusUrl.hash = '/privacy/data-deletion?code=' + encodeURIComponent(confirmationCode);
+    return res.status(200).json({
+      url: statusUrl.toString(),
+      confirmation_code: confirmationCode,
+    });
+  } catch {
+    return res.status(400).json({ error: 'INVALID_META_SIGNED_REQUEST' });
+  }
+});
 
 // OAuth callback is intentionally public, but is protected by a one-time state
 // bound to an HttpOnly, SameSite=Lax browser cookie and the initiating tenant/user.
