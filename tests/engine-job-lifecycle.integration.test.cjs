@@ -20,7 +20,6 @@ before(async () => {
     N8N_WEBHOOK_BASE_URL: process.env.N8N_WEBHOOK_BASE_URL,
     N8N_CALLBACK_SECRET: process.env.N8N_CALLBACK_SECRET,
     JWT_SECRET: process.env.JWT_SECRET,
-    JWT_SECRET: process.env.JWT_SECRET,
   };
 
   process.env.N8N_WEBHOOK_BASE_URL = '';
