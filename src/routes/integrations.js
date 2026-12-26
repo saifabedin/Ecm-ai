@@ -1,0 +1,457 @@
+'use strict';
+
+const { Router } = require('express');
+const crypto = require('node:crypto');
+const { pool, query } = require('../config/db');
+const { authenticateJWT } = require('../middleware/auth');
+const { requireBrandId, verifyBrandOwnership } = require('../middleware/brandId');
+const { createError } = require('../utils/response');
+const {
+  META_COOKIE_NAME,
+  META_ALLOWED_DATE_PRESETS,
+  getMetaConfig,
+  createOAuthState,
+  hashOAuthState,
+  safeStringEqual,
+  readCookie,
+  encryptAccessToken,
+  decryptAccessToken,
+  buildMetaAuthorizationUrl,
+  exchangeAuthorizationCode,
+  exchangeLongLivedToken,
+  inspectAccessToken,
+  getMetaProfile,
+  getMetaAdAccounts,
+  normalizeMetaAccount,
+  createMetaClient,
+  buildFrontendResultUrl,
+} = require('../services/metaOAuth');
+
+const router = Router();
+const STATE_TTL_MS = 10 * 60 * 1000;
+const MAX_SELECTED_ASSETS = 100;
+
+function metaConfigOrNull() {
+  try {
+    const config = getMetaConfig();
+    return config.enabled ? config : null;
+  } catch {
+    return null;
+  }
+}
+
+function setStateCookie(res, state, config) {
+  res.cookie(META_COOKIE_NAME, state, {
+    httpOnly: true,
+    secure: config.secureCookie,
+    sameSite: 'lax',
+    path: '/api/integrations/meta/callback',
+    maxAge: STATE_TTL_MS,
+  });
+}
+
+function clearStateCookie(res, config) {
+  res.clearCookie(META_COOKIE_NAME, {
+    httpOnly: true,
+    secure: config?.secureCookie === true,
+    sameSite: 'lax',
+    path: '/api/integrations/meta/callback',
+  });
+}
+
+function redirectFrontend(res, config, status, reason) {
+  const url = new URL(buildFrontendResultUrl(config, status));
+  if (reason) url.searchParams.set('reason', reason);
+  return res.redirect(303, url.toString());
+}
+
+async function recordAudit(brandId, userId, eventType, outcome, metadata = {}) {
+  await query(
+    `INSERT INTO oauth_audit_events (brand_id, user_id, provider, event_type, outcome, metadata)
+     VALUES ($1, $2, 'meta', $3, $4, $5::jsonb)`,
+    [brandId, userId || null, eventType, outcome, JSON.stringify(metadata)]
+  );
+}
+
+async function getConnectionAndToken(brandId, providerAssetId) {
+  const result = await query(
+    `SELECT c.id AS connection_id, c.brand_id, c.access_token_ciphertext,
+            c.access_token_iv, c.access_token_tag, c.status AS connection_status,
+            a.id AS asset_id, a.provider_asset_id, a.name AS asset_name
+     FROM oauth_assets a
+     INNER JOIN oauth_connections c
+       ON c.id = a.connection_id AND c.brand_id = a.brand_id
+     WHERE a.brand_id = $1 AND c.brand_id = $1
+       AND c.provider = 'meta' AND c.status = 'connected'
+       AND a.asset_type = 'ad_account' AND a.provider_asset_id = $2
+       AND a.selected = TRUE
+     LIMIT 1`,
+    [brandId, providerAssetId]
+  );
+  return result.rows[0] || null;
+}
+
+function publicConnection(row) {
+  return {
+    id: row.id,
+    provider: row.provider,
+    provider_user_name: row.provider_user_name,
+    status: row.status,
+    granted_scopes: row.granted_scopes,
+    connected_at: row.connected_at,
+    token_expires_at: row.token_expires_at,
+    assets: [],
+  };
+}
+
+// OAuth callback is intentionally public, but is protected by a one-time state
+// bound to an HttpOnly, SameSite=Lax browser cookie and the initiating tenant/user.
+router.get('/meta/callback', async (req, res) => {
+  let config;
+  try { config = getMetaConfig(); } catch { return res.status(503).send('Meta integration is not configured'); }
+  if (!config.enabled) return res.status(503).send('Meta integration is disabled');
+
+  const state = typeof req.query.state === 'string' ? req.query.state : '';
+  const cookieState = readCookie(req.headers.cookie, META_COOKIE_NAME);
+  if (!state || !cookieState || !safeStringEqual(state, cookieState)) {
+    clearStateCookie(res, config);
+    return redirectFrontend(res, config, 'error', 'invalid_state');
+  }
+
+  let stateRecord;
+  try {
+    const consumed = await query(
+      `UPDATE oauth_states SET consumed_at = NOW()
+       WHERE state_hash = $1 AND provider = 'meta'
+         AND consumed_at IS NULL AND expires_at > NOW()
+       RETURNING brand_id, user_id`,
+      [hashOAuthState(state)]
+    );
+    stateRecord = consumed.rows[0];
+  } catch {
+    clearStateCookie(res, config);
+    return redirectFrontend(res, config, 'error', 'temporarily_unavailable');
+  }
+
+  if (!stateRecord) {
+    clearStateCookie(res, config);
+    return redirectFrontend(res, config, 'error', 'expired_or_used_state');
+  }
+
+  try {
+    if (req.query.error || typeof req.query.code !== 'string' || req.query.code.length > 2048) {
+      await recordAudit(stateRecord.brand_id, stateRecord.user_id, 'oauth_callback', 'failure', { reason: 'user_denied_or_missing_code' });
+      return redirectFrontend(res, config, 'error', 'authorization_cancelled');
+    }
+
+    const shortToken = await exchangeAuthorizationCode(config, req.query.code);
+    const longToken = await exchangeLongLivedToken(config, shortToken.access_token);
+    const tokenInfo = await inspectAccessToken(config, longToken.access_token);
+    const profile = await getMetaProfile(config, longToken.access_token);
+    if (profile.id !== tokenInfo.providerUserId) throw new Error('Meta identity verification failed');
+
+    const accounts = await getMetaAdAccounts(config, longToken.access_token);
+    const encrypted = encryptAccessToken(longToken.access_token, config.encryptionKey);
+    const expiresAt = tokenInfo.expiresAt ||
+      (Number(longToken.expires_in) > 0 ? new Date(Date.now() + Number(longToken.expires_in) * 1000) : null);
+
+    const client = await pool.connect();
+    let connection;
+    try {
+      await client.query('BEGIN');
+      const saved = await client.query(
+        `INSERT INTO oauth_connections
+          (brand_id, provider, provider_user_id, provider_user_name,
+           access_token_ciphertext, access_token_iv, access_token_tag,
+           token_expires_at, granted_scopes, status, connected_by_user_id, last_verified_at, revoked_at)
+         VALUES ($1, 'meta', $2, $3, $4, $5, $6, $7, $8, 'connected', $9, NOW(), NULL)
+         ON CONFLICT (brand_id, provider, provider_user_id)
+         DO UPDATE SET provider_user_name = EXCLUDED.provider_user_name,
+           access_token_ciphertext = EXCLUDED.access_token_ciphertext,
+           access_token_iv = EXCLUDED.access_token_iv,
+           access_token_tag = EXCLUDED.access_token_tag,
+           token_expires_at = EXCLUDED.token_expires_at,
+           granted_scopes = EXCLUDED.granted_scopes,
+           status = 'connected',
+           connected_by_user_id = EXCLUDED.connected_by_user_id,
+           last_verified_at = NOW(), revoked_at = NULL, updated_at = NOW()
+         RETURNING id`,
+        [
+          stateRecord.brand_id, profile.id, profile.name,
+          encrypted.ciphertext, encrypted.iv, encrypted.tag,
+          expiresAt, tokenInfo.scopes, stateRecord.user_id,
+        ]
+      );
+      connection = saved.rows[0];
+      const normalized = accounts.map(normalizeMetaAccount);
+      for (const account of normalized) {
+        await client.query(
+          `INSERT INTO oauth_assets
+            (connection_id, brand_id, provider_asset_id, asset_type, name, currency,
+             timezone_name, provider_status, metadata)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
+           ON CONFLICT (connection_id, provider_asset_id)
+           DO UPDATE SET name = EXCLUDED.name, currency = EXCLUDED.currency,
+             timezone_name = EXCLUDED.timezone_name, provider_status = EXCLUDED.provider_status,
+             metadata = EXCLUDED.metadata, updated_at = NOW()`,
+          [
+            connection.id, stateRecord.brand_id, account.providerAssetId, account.assetType,
+            account.name, account.currency, account.timezoneName, account.providerStatus,
+            JSON.stringify(account.metadata),
+          ]
+        );
+      }
+      if (normalized.length) {
+        await client.query(
+          `UPDATE oauth_assets SET selected = FALSE, updated_at = NOW()
+           WHERE connection_id = $1 AND brand_id = $2
+             AND provider_asset_id <> ALL($3::text[])`,
+          [connection.id, stateRecord.brand_id, normalized.map(account => account.providerAssetId)]
+        );
+      } else {
+        await client.query(
+          'UPDATE oauth_assets SET selected = FALSE, updated_at = NOW() WHERE connection_id = $1 AND brand_id = $2',
+          [connection.id, stateRecord.brand_id]
+        );
+      }
+      await client.query(
+        `INSERT INTO oauth_audit_events (brand_id, user_id, provider, event_type, outcome, metadata)
+         VALUES ($1, $2, 'meta', 'oauth_connected', 'success', $3::jsonb)`,
+        [stateRecord.brand_id, stateRecord.user_id, JSON.stringify({ connection_id: connection.id, asset_count: normalized.length })]
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    return redirectFrontend(res, config, 'connected');
+  } catch (error) {
+    await recordAudit(stateRecord.brand_id, stateRecord.user_id, 'oauth_callback', 'failure', {
+      code: error.code || 'META_OAUTH_FAILED',
+      meta_code: error.metaCode || null,
+    }).catch(() => {});
+    const reason = error.code === 'META_REQUIRED_PERMISSIONS_MISSING' ? 'permissions_missing' : 'connection_failed';
+    return redirectFrontend(res, config, 'error', reason);
+  } finally {
+    clearStateCookie(res, config);
+  }
+});
+
+router.use(authenticateJWT, requireBrandId, verifyBrandOwnership);
+
+router.post('/meta/start', async (req, res, next) => {
+  let config;
+  try { config = getMetaConfig(); } catch {
+    return next(createError('META_OAUTH_NOT_CONFIGURED', 'Meta OAuth is not configured yet', 503));
+  }
+  if (!config.enabled) return next(createError('META_OAUTH_DISABLED', 'Meta OAuth is currently disabled', 503));
+
+  try {
+    const { state, stateHash } = createOAuthState();
+    await query('DELETE FROM oauth_states WHERE provider = $1 AND expires_at < NOW() - INTERVAL \'1 day\'', ['meta']);
+    await query(
+      `INSERT INTO oauth_states (state_hash, brand_id, user_id, provider, expires_at)
+       VALUES ($1, $2, $3, 'meta', NOW() + INTERVAL '10 minutes')`,
+      [stateHash, req.brand_id, req.user.user_id]
+    );
+    setStateCookie(res, state, config);
+    return res.json({ success: true, authorization_url: buildMetaAuthorizationUrl(config, state) });
+  } catch (error) {
+    return next(createError('META_OAUTH_START_FAILED', 'Meta authorization could not be started', 500));
+  }
+});
+
+router.get('/meta/status', async (req, res, next) => {
+  try {
+    const connectionsResult = await query(
+      `SELECT id, provider, provider_user_name, status, granted_scopes,
+              connected_at, token_expires_at
+       FROM oauth_connections
+       WHERE brand_id = $1 AND provider = 'meta'
+       ORDER BY connected_at DESC`,
+      [req.brand_id]
+    );
+    const connections = connectionsResult.rows.map(publicConnection);
+    if (connections.length) {
+      const assetsResult = await query(
+        `SELECT id, connection_id, provider_asset_id, asset_type, name, currency,
+                timezone_name, provider_status, selected
+         FROM oauth_assets WHERE brand_id = $1
+         ORDER BY name ASC`,
+        [req.brand_id]
+      );
+      const byId = new Map(connections.map(connection => [connection.id, connection]));
+      for (const asset of assetsResult.rows) {
+        byId.get(asset.connection_id)?.assets.push({
+          id: asset.id,
+          provider_asset_id: asset.provider_asset_id,
+          asset_type: asset.asset_type,
+          name: asset.name,
+          currency: asset.currency,
+          timezone_name: asset.timezone_name,
+          provider_status: asset.provider_status,
+          selected: asset.selected,
+        });
+      }
+    }
+    return res.json({ success: true, enabled: Boolean(metaConfigOrNull()), connections });
+  } catch {
+    return next(createError('INTEGRATION_STATUS_FAILED', 'Integration status could not be loaded', 500));
+  }
+});
+
+router.get('/meta/assets', async (req, res, next) => {
+  try {
+    const result = await query(
+      `SELECT id, connection_id, provider_asset_id, asset_type, name, currency,
+              timezone_name, provider_status, selected
+       FROM oauth_assets WHERE brand_id = $1 ORDER BY name ASC`,
+      [req.brand_id]
+    );
+    return res.json({ success: true, assets: result.rows });
+  } catch {
+    return next(createError('META_ASSETS_FAILED', 'Meta assets could not be loaded', 500));
+  }
+});
+
+router.put('/meta/assets', async (req, res, next) => {
+  const { connection_id, asset_ids } = req.body || {};
+  if (typeof connection_id !== 'string' ||
+      !Array.isArray(asset_ids) || asset_ids.length > MAX_SELECTED_ASSETS ||
+      asset_ids.some(id => typeof id !== 'string' || !/^act_\\d+$/.test(id)) ||
+      new Set(asset_ids).size !== asset_ids.length) {
+    return next(createError('VALIDATION_ERROR', 'A connection_id and up to 100 unique ad-account IDs are required', 400));
+  }
+
+  try {
+    const owned = await query(
+      `SELECT COUNT(*)::int AS count FROM oauth_assets
+       WHERE brand_id = $1 AND connection_id = $2 AND asset_type = 'ad_account'`,
+      [req.brand_id, connection_id]
+    );
+    if (!owned.rows[0] || owned.rows[0].count < 1) {
+      return next(createError('META_CONNECTION_NOT_FOUND', 'Meta connection was not found', 404));
+    }
+    const found = await query(
+      `SELECT COUNT(*)::int AS count FROM oauth_assets
+       WHERE brand_id = $1 AND connection_id = $2
+         AND asset_type = 'ad_account' AND provider_asset_id = ANY($3::text[])`,
+      [req.brand_id, connection_id, asset_ids]
+    );
+    if (found.rows[0].count !== asset_ids.length) {
+      return next(createError('META_ASSET_NOT_OWNED', 'One or more ad accounts do not belong to this connection', 403));
+    }
+    await query(
+      `UPDATE oauth_assets SET selected = provider_asset_id = ANY($3::text[]), updated_at = NOW()
+       WHERE brand_id = $1 AND connection_id = $2 AND asset_type = 'ad_account'`,
+      [req.brand_id, connection_id, asset_ids]
+    );
+    return res.json({ success: true, selected_count: asset_ids.length });
+  } catch {
+    return next(createError('META_ASSET_SELECTION_FAILED', 'Ad-account selection could not be saved', 500));
+  }
+});
+
+router.get('/meta/campaigns', async (req, res, next) => {
+  const accountId = typeof req.query.account_id === 'string' ? req.query.account_id : '';
+  if (!/^act_\\d+$/.test(accountId)) return next(createError('VALIDATION_ERROR', 'A valid selected account_id is required', 400));
+  try {
+    const row = await getConnectionAndToken(req.brand_id, accountId);
+    if (!row) return next(createError('META_ACCOUNT_NOT_SELECTED', 'Select this ad account before reading campaigns', 404));
+    const config = getMetaConfig();
+    const token = decryptAccessToken({
+      ciphertext: row.access_token_ciphertext,
+      iv: row.access_token_iv,
+      tag: row.access_token_tag,
+    }, config.encryptionKey);
+    const client = createMetaClient(config, token);
+    const data = await client.get('/' + accountId + '/campaigns', {
+      fields: 'id,name,status,effective_status,objective,daily_budget,lifetime_budget,start_time,stop_time',
+      limit: 100,
+    });
+    return res.json({ success: true, account_id: accountId, campaigns: Array.isArray(data.data) ? data.data : [] });
+  } catch (error) {
+    if (error.status === 401 || error.status === 403) {
+      await query(
+        `UPDATE oauth_connections SET status = 'reauthorization_required', updated_at = NOW()
+         WHERE brand_id = $1 AND provider = 'meta' AND id = (
+           SELECT connection_id FROM oauth_assets WHERE brand_id = $1 AND provider_asset_id = $2
+         )`,
+        [req.brand_id, accountId]
+      ).catch(() => {});
+    }
+    return next(createError('META_CAMPAIGNS_FAILED', 'Meta campaigns could not be loaded; reconnect the account if authorization expired', error.status || 502));
+  }
+});
+
+router.get('/meta/insights', async (req, res, next) => {
+  const accountId = typeof req.query.account_id === 'string' ? req.query.account_id : '';
+  const datePreset = typeof req.query.date_preset === 'string' ? req.query.date_preset : 'last_7d';
+  if (!/^act_\\d+$/.test(accountId) || !META_ALLOWED_DATE_PRESETS.has(datePreset)) {
+    return next(createError('VALIDATION_ERROR', 'A valid selected account_id and supported date_preset are required', 400));
+  }
+  try {
+    const row = await getConnectionAndToken(req.brand_id, accountId);
+    if (!row) return next(createError('META_ACCOUNT_NOT_SELECTED', 'Select this ad account before reading insights', 404));
+    const config = getMetaConfig();
+    const token = decryptAccessToken({
+      ciphertext: row.access_token_ciphertext,
+      iv: row.access_token_iv,
+      tag: row.access_token_tag,
+    }, config.encryptionKey);
+    const client = createMetaClient(config, token);
+    const data = await client.get('/' + accountId + '/insights', {
+      fields: 'campaign_id,campaign_name,impressions,reach,clicks,spend,cpc,cpm,ctr,actions,action_values,frequency,date_start,date_stop',
+      date_preset: datePreset,
+      level: 'campaign',
+      limit: 100,
+    });
+    return res.json({ success: true, account_id: accountId, date_preset: datePreset, insights: Array.isArray(data.data) ? data.data : [] });
+  } catch (error) {
+    return next(createError('META_INSIGHTS_FAILED', 'Meta insights could not be loaded; reconnect the account if authorization expired', error.status || 502));
+  }
+});
+
+// Disconnect removes the tenant's stored token and selected assets. The customer
+// can separately remove ECM-AI from Meta Business Integrations to revoke consent.
+router.delete('/meta/connections/:connectionId', async (req, res, next) => {
+  const connectionId = req.params.connectionId;
+  if (typeof connectionId !== 'string' || !/^[0-9a-f-]{36}$/i.test(connectionId)) {
+    return next(createError('VALIDATION_ERROR', 'A valid connection ID is required', 400));
+  }
+  try {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const deleted = await client.query(
+        `DELETE FROM oauth_connections
+         WHERE id = $1 AND brand_id = $2 AND provider = 'meta'
+         RETURNING id`,
+        [connectionId, req.brand_id]
+      );
+      if (!deleted.rows.length) {
+        await client.query('ROLLBACK');
+        return next(createError('META_CONNECTION_NOT_FOUND', 'Meta connection was not found', 404));
+      }
+      await client.query(
+        `INSERT INTO oauth_audit_events (brand_id, user_id, provider, event_type, outcome, metadata)
+         VALUES ($1, $2, 'meta', 'oauth_disconnected', 'revoked', $3::jsonb)`,
+        [req.brand_id, req.user.user_id, JSON.stringify({ connection_id: connectionId, local_token_deleted: true })]
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+    return res.json({ success: true, disconnected: true, revoke_in_meta_settings: true });
+  } catch {
+    return next(createError('META_DISCONNECT_FAILED', 'Meta connection could not be disconnected', 500));
+  }
+});
+
+module.exports = router;
