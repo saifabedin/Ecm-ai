@@ -2,7 +2,14 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { pingEngine, pingAllEngines, resolveWebhookUrl, ALL_ENGINE_SLUGS } = require('../src/utils/n8n');
+const {
+  pingEngine,
+  pingAllEngines,
+  resolveWebhookUrl,
+  ALL_ENGINE_SLUGS
+} = require('../src/utils/engineWebhook');
+
+const SECRET = 'engine-webhook-test-secret-at-least-32-characters';
 
 function withEnv(values, handler) {
   const previous = {};
@@ -21,31 +28,45 @@ function withEnv(values, handler) {
   }
 }
 
-test('engine health check never POSTs to an execution webhook', async () => {
+const configured = JSON.stringify({
+  'brand-knowledge': 'https://flows.example.test/hooks/brand-knowledge'
+});
+
+test('health check never invokes an execution webhook', async () => {
   const result = await withEnv({
-    N8N_BASE_URL: 'https://n8n.example.test',
-    N8N_WEBHOOK_BASE_URL: undefined,
+    ENGINE_WEBHOOKS_JSON: configured,
+    ENGINE_WEBHOOK_SECRET: SECRET
   }, () => pingEngine('brand-knowledge'));
 
   assert.equal(result.slug, 'brand-knowledge');
   assert.equal(result.status, 'unverified');
-  assert.match(result.error, /webhook was not invoked/);
-  assert.equal(Object.hasOwn(result, 'webhook_url'), false);
+  assert.match(result.error, /execution URL was not invoked/);
 });
 
-test('engine health check reports unconfigured when no n8n base URL exists', async () => {
+test('health check reports unconfigured when the webhook map is missing', async () => {
   const result = await withEnv({
-    N8N_BASE_URL: undefined,
-    N8N_WEBHOOK_BASE_URL: undefined,
+    ENGINE_WEBHOOKS_JSON: undefined,
+    ENGINE_WEBHOOK_SECRET: SECRET
   }, () => pingEngine('brand-knowledge'));
 
   assert.equal(result.status, 'unconfigured');
-  assert.match(result.error, /N8N_BASE_URL is not configured/);
+  assert.match(result.error, /ENGINE_WEBHOOKS_JSON is not configured/);
 });
 
-test('engine health check rejects unknown slugs without network activity', async () => {
+test('health check reports unconfigured when a slug has no configured URL', async () => {
   const result = await withEnv({
-    N8N_BASE_URL: 'https://n8n.example.test',
+    ENGINE_WEBHOOKS_JSON: JSON.stringify({}),
+    ENGINE_WEBHOOK_SECRET: SECRET
+  }, () => pingEngine('brand-knowledge'));
+
+  assert.equal(result.status, 'unconfigured');
+  assert.match(result.error, /No webhook URL is configured/);
+});
+
+test('health check rejects unknown slugs without network activity', async () => {
+  const result = await withEnv({
+    ENGINE_WEBHOOKS_JSON: configured,
+    ENGINE_WEBHOOK_SECRET: SECRET
   }, () => pingEngine('unknown-engine'));
 
   assert.equal(result.status, 'error');
@@ -54,40 +75,52 @@ test('engine health check rejects unknown slugs without network activity', async
 
 test('all-engine health summary reports unverified instead of false success', async () => {
   const result = await withEnv({
-    N8N_BASE_URL: 'https://n8n.example.test',
-    N8N_WEBHOOK_BASE_URL: undefined,
+    ENGINE_WEBHOOKS_JSON: configured,
+    ENGINE_WEBHOOK_SECRET: SECRET
   }, () => pingAllEngines());
 
   assert.equal(result.summary.total, ALL_ENGINE_SLUGS.length);
   assert.equal(result.summary.ok, 0);
   assert.equal(result.summary.error, 0);
-  assert.equal(result.summary.unverified, ALL_ENGINE_SLUGS.length);
-  assert.equal(result.summary.unconfigured, 0);
-  assert.ok(result.engines.every(engine => engine.status === 'unverified'));
+  assert.equal(result.summary.unverified, 1);
+  assert.equal(result.summary.unconfigured, ALL_ENGINE_SLUGS.length - 1);
+  assert.ok(result.engines.every(engine => ['unverified', 'unconfigured'].includes(engine.status)));
 });
 
-
-test('n8n webhook URL resolution avoids duplicate webhook path segments', () => {
-  const fromWebhookBase = withEnv({
-    N8N_BASE_URL: undefined,
-    N8N_WEBHOOK_BASE_URL: 'https://n8n.example.test/webhook/',
+test('webhook URL resolution uses the exact per-engine configured URL', () => {
+  const url = withEnv({
+    ENGINE_WEBHOOKS_JSON: configured,
+    NODE_ENV: 'test'
   }, () => resolveWebhookUrl('brand-knowledge'));
-  assert.equal(fromWebhookBase, 'https://n8n.example.test/webhook/engine-1');
-
-  const fromRootBase = withEnv({
-    N8N_BASE_URL: 'https://n8n.example.test/',
-    N8N_WEBHOOK_BASE_URL: undefined,
-  }, () => resolveWebhookUrl('brand-knowledge'));
-  assert.equal(fromRootBase, 'https://n8n.example.test/webhook/engine-1');
+  assert.equal(url, 'https://flows.example.test/hooks/brand-knowledge');
 });
 
-test('n8n webhook URL resolution rejects invalid protocols and unknown engines', () => {
+test('webhook URL resolution rejects invalid protocols and unknown engines', () => {
   assert.throws(() => withEnv({
-    N8N_BASE_URL: 'javascript:alert(1)',
-    N8N_WEBHOOK_BASE_URL: undefined,
-  }, () => resolveWebhookUrl('brand-knowledge')), /HTTP\(S\) URL/);
+    ENGINE_WEBHOOKS_JSON: JSON.stringify({ 'brand-knowledge': 'javascript:alert(1)' })
+  }, () => resolveWebhookUrl('brand-knowledge')), /HTTP\(S\)/);
 
   assert.throws(() => withEnv({
-    N8N_BASE_URL: 'https://n8n.example.test',
+    ENGINE_WEBHOOKS_JSON: configured
   }, () => resolveWebhookUrl('not-an-engine')), /Unknown engine slug/);
+});
+
+test('webhook map rejects malformed JSON and unknown engine keys', () => {
+  assert.throws(() => withEnv({
+    ENGINE_WEBHOOKS_JSON: '{bad-json'
+  }, () => resolveWebhookUrl('brand-knowledge')), /valid JSON/);
+
+  assert.throws(() => withEnv({
+    ENGINE_WEBHOOKS_JSON: JSON.stringify({ 'unknown-engine': 'https://flows.example.test/hook' })
+  }, () => resolveWebhookUrl('brand-knowledge')), /unknown engine slug/);
+});
+
+test('health check requires a webhook secret without invoking the workflow', async () => {
+  const result = await withEnv({
+    ENGINE_WEBHOOKS_JSON: configured,
+    ENGINE_WEBHOOK_SECRET: undefined
+  }, () => pingEngine('brand-knowledge'));
+
+  assert.equal(result.status, 'unconfigured');
+  assert.match(result.error, /ENGINE_WEBHOOK_SECRET/);
 });
