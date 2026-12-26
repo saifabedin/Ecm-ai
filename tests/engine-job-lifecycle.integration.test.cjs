@@ -9,22 +9,25 @@ const { pool } = require('../src/config/db');
 const { closeTestResources } = require('./helpers/close-resources.cjs');
 
 const CALLBACK_SECRET = 'end-to-end-callback-secret-at-least-32-chars';
+const WEBHOOK_SECRET = 'end-to-end-webhook-secret-at-least-32-chars';
 let apiServer;
-let n8nServer;
+let mockEngineServer;
 let apiBaseUrl;
 let originalEnv;
 
 before(async () => {
   originalEnv = {
-    N8N_BASE_URL: process.env.N8N_BASE_URL,
-    N8N_WEBHOOK_BASE_URL: process.env.N8N_WEBHOOK_BASE_URL,
-    N8N_CALLBACK_SECRET: process.env.N8N_CALLBACK_SECRET,
+    ENGINE_WEBHOOKS_JSON: process.env.ENGINE_WEBHOOKS_JSON,
+    ENGINE_WEBHOOK_SECRET: process.env.ENGINE_WEBHOOK_SECRET,
+    ENGINE_CALLBACK_SECRET: process.env.ENGINE_CALLBACK_SECRET,
     JWT_SECRET: process.env.JWT_SECRET,
+    NODE_ENV: process.env.NODE_ENV,
   };
 
-  process.env.N8N_WEBHOOK_BASE_URL = '';
-  process.env.N8N_CALLBACK_SECRET = CALLBACK_SECRET;
+  process.env.ENGINE_CALLBACK_SECRET = CALLBACK_SECRET;
+  process.env.ENGINE_WEBHOOK_SECRET = WEBHOOK_SECRET;
   process.env.JWT_SECRET = 'ci-jwt-secret-for-engine-lifecycle-test';
+  process.env.NODE_ENV = 'test';
 
   apiServer = app.listen(0);
   await new Promise((resolve, reject) => {
@@ -33,13 +36,14 @@ before(async () => {
   });
   apiBaseUrl = `http://127.0.0.1:${apiServer.address().port}`;
 
-  n8nServer = http.createServer(async (req, res) => {
-    if (req.method !== 'POST' || req.url !== '/webhook/engine-1') {
+  mockEngineServer = http.createServer(async (req, res) => {
+    if (req.method !== 'POST' || req.url !== '/webhook/brand-knowledge') {
       res.writeHead(404).end();
       return;
     }
 
     try {
+      assert.equal(req.headers['x-ecm-engine-secret'], WEBHOOK_SECRET);
       let raw = '';
       for await (const chunk of req) raw += chunk;
       const body = JSON.parse(raw);
@@ -90,16 +94,18 @@ before(async () => {
     }
   });
 
-  n8nServer.listen(0, '127.0.0.1');
+  mockEngineServer.listen(0, '127.0.0.1');
   await new Promise((resolve, reject) => {
-    n8nServer.once('listening', resolve);
-    n8nServer.once('error', reject);
+    mockEngineServer.once('listening', resolve);
+    mockEngineServer.once('error', reject);
   });
-  process.env.N8N_BASE_URL = `http://127.0.0.1:${n8nServer.address().port}`;
+  process.env.ENGINE_WEBHOOKS_JSON = JSON.stringify({
+    'brand-knowledge': `http://127.0.0.1:${mockEngineServer.address().port}/webhook/brand-knowledge`
+  });
 });
 
 after(async () => {
-  for (const server of [n8nServer, apiServer]) {
+  for (const server of [mockEngineServer, apiServer]) {
     if (server) {
       await new Promise((resolve, reject) => {
         server.close(error => error ? reject(error) : resolve());
@@ -113,7 +119,7 @@ after(async () => {
   await closeTestResources();
 });
 
-test('engine dispatch persists first and completes through authenticated callback', async () => {
+test('engine dispatch persists first and completes through authenticated provider callback', async () => {
   const brandResult = await pool.query(
     'INSERT INTO brands (name, business_name) VALUES ($1, $1) RETURNING brand_id',
     ['End-to-End Engine Brand']
