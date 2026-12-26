@@ -91,13 +91,11 @@ const steps = [
   },
   {
     name: 'grant OAuth table access to the configured runtime role',
-    sql: `DO $ BEGIN
+    sql: `DO $oauth$ BEGIN
       IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ecm_ai_runtime') THEN
-        EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
-          public.oauth_states, public.oauth_connections, public.oauth_assets, public.oauth_audit_events
-          TO ecm_ai_runtime';
+        EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.oauth_states, public.oauth_connections, public.oauth_assets, public.oauth_audit_events TO ecm_ai_runtime';
       END IF;
-    END $`,
+    END $oauth$`,
   },
   {
     name: 'create oauth updated_at trigger',
