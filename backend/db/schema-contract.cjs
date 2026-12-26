@@ -1,0 +1,165 @@
+'use strict';
+
+const CORE_CONTRACT = {
+  brands: {
+    brand_id: ['uuid', 'uuid', 'NO'],
+    name: ['character varying', 'varchar', 'NO'],
+    is_active: ['boolean', 'bool', 'NO'],
+    created_at: ['timestamp with time zone', 'timestamptz', 'NO'],
+  },
+  users: {
+    user_id: ['uuid', 'uuid', 'NO'],
+    brand_id: ['uuid', 'uuid', 'NO'],
+    email: ['character varying', 'varchar', 'NO'],
+    password_hash: ['text', 'text', 'NO'],
+    role: ['USER-DEFINED', 'user_role', 'NO'],
+    created_at: ['timestamp with time zone', 'timestamptz', 'NO'],
+  },
+  engine_jobs: {
+    job_id: ['uuid', 'uuid', 'NO'],
+    brand_id: ['uuid', 'uuid', 'NO'],
+    status: ['USER-DEFINED', 'job_status', 'NO'],
+  },
+  agent_logs: {
+    log_id: ['uuid', 'uuid', 'NO'],
+    brand_id: ['uuid', 'uuid', 'NO'],
+  },
+  commands: {
+    cmd_id: ['uuid', 'uuid', 'NO'],
+    brand_id: ['uuid', 'uuid', 'NO'],
+  },
+  shared_memory: {
+    id: ['uuid', 'uuid', 'NO'],
+    agent_id: ['text', 'text', 'NO'],
+    memory_type: ['text', 'text', 'NO'],
+    content: ['jsonb', 'jsonb', 'NO'],
+    tenant_id: ['text', 'text', 'NO'],
+    embedding: ['USER-DEFINED', 'vector', 'YES'],
+  },
+  memory_conflicts: {
+    id: ['uuid', 'uuid', 'NO'],
+    memory_a_id: ['uuid', 'uuid', 'NO'],
+    memory_b_id: ['uuid', 'uuid', 'NO'],
+  },
+  memory_references: {
+    id: ['uuid', 'uuid', 'NO'],
+    source_memory_id: ['uuid', 'uuid', 'NO'],
+    referenced_memory_id: ['uuid', 'uuid', 'NO'],
+  },
+};
+
+const REQUIRED_INDEXES = [
+  'idx_users_brand_id',
+  'idx_engine_jobs_brand_id',
+  'idx_agent_logs_brand_id',
+  'idx_commands_brand_id',
+  'idx_shared_memory_agent',
+  'idx_shared_memory_type',
+  'idx_shared_memory_tenant',
+  'idx_shared_memory_tags',
+  'idx_shared_memory_graph_nodes',
+  'idx_conflicts_memory_a',
+  'idx_conflicts_memory_b',
+  'idx_refs_source',
+  'idx_refs_target',
+];
+
+const REQUIRED_CONSTRAINTS = [
+  { table: 'brands', name: 'brands_pkey' },
+  { table: 'users', name: 'users_pkey' },
+  { table: 'shared_memory', name: 'shared_memory_tenant_id_real_check' },
+  { table: 'memory_references', name: 'memory_references_source_memory_id_referenced_memory_id_reference_type_key' },
+];
+
+async function readSchemaSnapshot(client) {
+  const tables = Object.keys(CORE_CONTRACT);
+  const [columns, indexes, constraints] = await Promise.all([
+    client.query(
+      `SELECT table_name, column_name, data_type, udt_name, is_nullable
+       FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = ANY($1::text[])`,
+      [tables],
+    ),
+    client.query(
+      `SELECT indexname FROM pg_indexes
+       WHERE schemaname = 'public' AND tablename = ANY($1::text[])`,
+      [tables],
+    ),
+    client.query(
+      `SELECT rel.relname AS table_name, con.conname AS constraint_name,
+              con.contype AS constraint_type, pg_get_constraintdef(con.oid) AS definition
+       FROM pg_constraint con
+       JOIN pg_class rel ON rel.oid = con.conrelid
+       JOIN pg_namespace ns ON ns.oid = rel.relnamespace
+       WHERE ns.nspname = 'public' AND rel.relname = ANY($1::text[])`,
+      [tables],
+    ),
+  ]);
+  return {
+    columns: columns.rows,
+    indexes: indexes.rows.map(row => row.indexname),
+    constraints: constraints.rows,
+  };
+}
+
+function validateSchemaSnapshot(snapshot) {
+  const errors = [];
+  const columns = new Map(snapshot.columns.map(column => [
+    column.table_name + '.' + column.column_name,
+    column,
+  ]));
+
+  for (const [table, expectedColumns] of Object.entries(CORE_CONTRACT)) {
+    for (const [columnName, expected] of Object.entries(expectedColumns)) {
+      const key = table + '.' + columnName;
+      const actual = columns.get(key);
+      if (!actual) {
+        errors.push('Missing required column ' + key);
+        continue;
+      }
+      if (actual.data_type !== expected[0] || actual.udt_name !== expected[1] || actual.is_nullable !== expected[2]) {
+        errors.push('Incompatible column ' + key + ': expected ' + expected.join('/') +
+          ', received ' + [actual.data_type, actual.udt_name, actual.is_nullable].join('/'));
+      }
+    }
+  }
+
+  const indexes = new Set(snapshot.indexes);
+  for (const indexName of REQUIRED_INDEXES) {
+    if (!indexes.has(indexName)) errors.push('Missing required index ' + indexName);
+  }
+
+  const constraints = new Set(snapshot.constraints.map(item => item.table_name + '.' + item.constraint_name));
+  for (const required of REQUIRED_CONSTRAINTS) {
+    if (!constraints.has(required.table + '.' + required.name)) {
+      errors.push('Missing required constraint ' + required.table + '.' + required.name);
+    }
+  }
+
+  const tenantCheck = snapshot.constraints.find(item =>
+    item.table_name === 'shared_memory' &&
+    item.constraint_name === 'shared_memory_tenant_id_real_check');
+  if (tenantCheck && !/global/.test(tenantCheck.definition) || tenantCheck && !/default/.test(tenantCheck.definition)) {
+    errors.push('shared_memory tenant constraint does not reject both global and default sentinels');
+  }
+
+  return errors;
+}
+
+async function assertDatabaseSchemaContract(client) {
+  const snapshot = await readSchemaSnapshot(client);
+  const errors = validateSchemaSnapshot(snapshot);
+  if (errors.length) {
+    throw new Error('Database schema drift detected: ' + errors.join('; '));
+  }
+  return snapshot;
+}
+
+module.exports = {
+  CORE_CONTRACT,
+  REQUIRED_INDEXES,
+  REQUIRED_CONSTRAINTS,
+  readSchemaSnapshot,
+  validateSchemaSnapshot,
+  assertDatabaseSchemaContract,
+};
