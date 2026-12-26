@@ -3,9 +3,13 @@ const rateLimit = require('express-rate-limit');
 const windowMs = parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000', 10); // 15 min
 const max = parseInt(process.env.RATE_LIMIT_MAX || '100', 10);
 
+const shouldSkipGlobalRateLimit = (req) => (
+  req.path === '/health' || req.path === '/api/internal/engine-callback'
+);
+
 const globalRateLimiter = rateLimit({
-  // Internal n8n callbacks have their own authenticated, higher-throughput limiter.
-  skip: (req) => req.path === '/api/internal/engine-callback',
+  // Platform health probes and authenticated internal callbacks have dedicated handling.
+  skip: shouldSkipGlobalRateLimit,
   windowMs,
   max,
   standardHeaders: true,
@@ -65,4 +69,4 @@ const authRateLimiter = rateLimit({
   })
 });
 
-module.exports = { globalRateLimiter, engineRateLimiter, authRateLimiter, callbackRateLimiter };
+module.exports = { globalRateLimiter, engineRateLimiter, authRateLimiter, callbackRateLimiter, shouldSkipGlobalRateLimit };
