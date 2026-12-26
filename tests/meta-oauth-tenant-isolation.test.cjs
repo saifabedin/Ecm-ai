@@ -31,13 +31,13 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
     )).rows[0].user_id;
 
     const userMember = (await client.query(
-      "INSERT INTO users (brand_id, email, password_hash, role) VALUES ($1, $2, 'test-only', 'member') RETURNING user_id",
+      "INSERT INTO users (brand_id, email, password_hash, role) VALUES ($1, $2, 'test-only', 'user') RETURNING user_id",
       [brandA, `oauth-member-${brandA}@example.test`]
     )).rows[0].user_id;
 
     const tokenA = jwt.sign({ user_id: userA, brand_id: brandA, role: 'admin' }, process.env.JWT_SECRET);
     const tokenB = jwt.sign({ user_id: userB, brand_id: brandB, role: 'admin' }, process.env.JWT_SECRET);
-    const memberToken = jwt.sign({ user_id: userMember, brand_id: brandA, role: 'member' }, process.env.JWT_SECRET);
+    const memberToken = jwt.sign({ user_id: userMember, brand_id: brandA, role: 'user' }, process.env.JWT_SECRET);
     const encrypted = {
       ciphertext: Buffer.from('ciphertext-test-only'),
       iv: Buffer.alloc(12, 1),
