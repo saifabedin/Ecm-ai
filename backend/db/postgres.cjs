@@ -56,6 +56,13 @@ function resolveDatabaseConfig({
   const hostname = parseConnectionHost(connectionString);
   const local = isLocalHost(hostname);
 
+  // NODE_ENV=test is not sufficient authorization to run migrations against
+  // a remote database. CI/test migrations must always target disposable local
+  // PostgreSQL, even if NEON_DATABASE_URL is accidentally present.
+  if (purpose === 'migration' && env.NODE_ENV === 'test' && !local) {
+    throw new Error('Test migrations may only use loopback PostgreSQL databases');
+  }
+
   if (env.DB_SSL === 'false' && !local) {
     throw new Error('DB_SSL=false is only allowed for loopback databases');
   }
