@@ -98,6 +98,19 @@ async function getConnectionAndToken(brandId, providerAssetId) {
   return result.rows[0] || null;
 }
 
+function isMetaReauthorizationError(error) {
+  return error?.status === 401 || error?.status === 403 || error?.metaCode === 190;
+}
+
+async function markConnectionReauthorizationRequired(brandId, connectionId) {
+  if (!connectionId) return;
+  await query(
+    `UPDATE oauth_connections SET status = 'reauthorization_required', updated_at = NOW()
+     WHERE brand_id = $1 AND id = $2 AND provider = 'meta'`,
+    [brandId, connectionId]
+  );
+}
+
 function publicConnection(row) {
   return {
     id: row.id,
@@ -450,8 +463,10 @@ router.put('/meta/assets', async (req, res, next) => {
 router.get('/meta/campaigns', async (req, res, next) => {
   const accountId = typeof req.query.account_id === 'string' ? req.query.account_id : '';
   if (!/^act_\d+$/.test(accountId)) return next(createError('VALIDATION_ERROR', 'A valid selected account_id is required', 400));
+  let connectionId;
   try {
     const row = await getConnectionAndToken(req.brand_id, accountId);
+    connectionId = row?.connection_id;
     if (!row) return next(createError('META_ACCOUNT_NOT_SELECTED', 'Select this ad account before reading campaigns', 404));
     if (row.connection_status !== 'connected' || (row.token_expires_at && new Date(row.token_expires_at).getTime() <= Date.now())) {
       return next(createError('META_REAUTH_REQUIRED', 'Reconnect Meta before reading campaigns', 401));
@@ -469,16 +484,11 @@ router.get('/meta/campaigns', async (req, res, next) => {
     });
     return res.json({ success: true, account_id: accountId, campaigns: Array.isArray(data.data) ? data.data : [] });
   } catch (error) {
-    if (error.status === 401 || error.status === 403) {
-      await query(
-        `UPDATE oauth_connections SET status = 'reauthorization_required', updated_at = NOW()
-         WHERE brand_id = $1 AND provider = 'meta' AND id = (
-           SELECT connection_id FROM oauth_assets WHERE brand_id = $1 AND provider_asset_id = $2
-         )`,
-        [req.brand_id, accountId]
-      ).catch(() => {});
+    if (isMetaReauthorizationError(error)) {
+      await markConnectionReauthorizationRequired(req.brand_id, connectionId).catch(() => {});
     }
-    return next(createError('META_CAMPAIGNS_FAILED', 'Meta campaigns could not be loaded; reconnect the account if authorization expired', error.status || 502));
+    const status = error.metaCode === 190 ? 401 : (error.status || 502);
+    return next(createError('META_CAMPAIGNS_FAILED', 'Meta campaigns could not be loaded; reconnect the account if authorization expired', status));
   }
 });
 
@@ -488,8 +498,10 @@ router.get('/meta/insights', async (req, res, next) => {
   if (!/^act_\d+$/.test(accountId) || !META_ALLOWED_DATE_PRESETS.has(datePreset)) {
     return next(createError('VALIDATION_ERROR', 'A valid selected account_id and supported date_preset are required', 400));
   }
+  let connectionId;
   try {
     const row = await getConnectionAndToken(req.brand_id, accountId);
+    connectionId = row?.connection_id;
     if (!row) return next(createError('META_ACCOUNT_NOT_SELECTED', 'Select this ad account before reading insights', 404));
     if (row.connection_status !== 'connected' || (row.token_expires_at && new Date(row.token_expires_at).getTime() <= Date.now())) {
       return next(createError('META_REAUTH_REQUIRED', 'Reconnect Meta before reading insights', 401));
@@ -509,16 +521,11 @@ router.get('/meta/insights', async (req, res, next) => {
     });
     return res.json({ success: true, account_id: accountId, date_preset: datePreset, insights: Array.isArray(data.data) ? data.data : [] });
   } catch (error) {
-    if (error.status === 401 || error.status === 403) {
-      await query(
-        `UPDATE oauth_connections SET status = 'reauthorization_required', updated_at = NOW()
-         WHERE brand_id = $1 AND provider = 'meta' AND id = (
-           SELECT connection_id FROM oauth_assets WHERE brand_id = $1 AND provider_asset_id = $2
-         )`,
-        [req.brand_id, accountId]
-      ).catch(() => {});
+    if (isMetaReauthorizationError(error)) {
+      await markConnectionReauthorizationRequired(req.brand_id, connectionId).catch(() => {});
     }
-    return next(createError('META_INSIGHTS_FAILED', 'Meta insights could not be loaded; reconnect the account if authorization expired', error.status || 502));
+    const status = error.metaCode === 190 ? 401 : (error.status || 502);
+    return next(createError('META_INSIGHTS_FAILED', 'Meta insights could not be loaded; reconnect the account if authorization expired', status));
   }
 });
 
