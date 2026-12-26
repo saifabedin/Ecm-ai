@@ -16,6 +16,7 @@ const scryptAsync = promisify(crypto.scrypt);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
+const BCRYPT_SHA256_PREFIX = 'bcrypt-sha256:';
 
 function validatePassword(password) {
   return typeof password === 'string' &&
@@ -84,7 +85,7 @@ router.post('/register', authRateLimiter, async (req, res, next) => {
   let client;
   let transactionOpen = false;
   try {
-    const passwordHash = await bcrypt.hash(password, 12);
+    const passwordHash = await hashPassword(password);
     client = await pool.connect();
     await client.query('BEGIN');
     transactionOpen = true;
@@ -152,7 +153,7 @@ router.post('/login', authRateLimiter, async (req, res, next) => {
 
     // Upgrade legacy scrypt seed hashes after a successful login.
     if (user.password_hash.startsWith('scrypt:')) {
-      const upgradedHash = await bcrypt.hash(password, 12);
+      const upgradedHash = await hashPassword(password);
       await pool.query(
         'UPDATE users SET password_hash = $1 WHERE user_id = $2 AND password_hash = $3',
         [upgradedHash, user.user_id, user.password_hash]
@@ -190,7 +191,7 @@ router.post('/change-password', authenticateJWT, async (req, res, next) => {
       return next(createError('INVALID_CREDENTIALS', 'Current password is incorrect', 401));
     }
 
-    const passwordHash = await bcrypt.hash(newPassword, 12);
+    const passwordHash = await hashPassword(newPassword);
     await pool.query(
       'UPDATE users SET password_hash = $1 WHERE user_id = $2 AND brand_id = $3',
       [passwordHash, req.user.user_id, req.user.brand_id]
