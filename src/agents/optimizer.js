@@ -9,7 +9,7 @@
  * so n8n can act on them automatically.
  */
 
-const { triggerWorkflow } = require('../utils/n8n');
+const { dispatchEngineJob } = require('../services/engineJobs');
 const { query } = require('../config/db');
 const logger = require('../utils/logger');
 
@@ -143,9 +143,14 @@ async function run({ brand_id, hours = 24 }) {
 
   // Dispatch to optimization-spider engine with the full report
   try {
-    const { job_id } = await triggerWorkflow('optimization-spider', brand_id, {
-      report,
-      auto_apply: false  // set true to allow n8n to auto-apply recommendations
+    const { job_id } = await dispatchEngineJob({
+      slug: 'optimization-spider',
+      brand_id,
+      payload: {
+        report,
+        auto_apply: false,
+      },
+      initiated_by: 'optimizer-agent',
     });
     report.engine_job_id = job_id;
   } catch (err) {
