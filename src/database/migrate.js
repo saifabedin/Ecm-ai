@@ -292,7 +292,7 @@ async function migrate() {
     // Validate existing identity tables before any DDL.
     await assertCompatibleSchema(client);
     const result = await runMigrationRegistry(client, [
-      { version: 1, name: 'uuid-brand-baseline', steps },
+      { family: 'uuid-brand', version: 1, name: 'uuid-brand-baseline', steps },
     ], (step) => {
       process.stdout.write(`  ⏳  ${step.name} ... `);
     });
