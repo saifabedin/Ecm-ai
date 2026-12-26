@@ -46,3 +46,9 @@ test('all integer-tenant migration CLIs invoke the local-only quarantine guard',
     assert.match(source, /assertLegacyIntegerMigrationAllowed\(\)/, relativePath);
   }
 });
+
+
+test('global Galaxy migration is quarantined without opening a database connection', async () => {
+  const migration = require('../backend/db/migrate-galaxy.cjs');
+  await assert.rejects(migration.migrateGalaxy(), /Blocked legacy Galaxy migration/);
+});
