@@ -48,3 +48,9 @@ test('origin normalization rejects invalid and non-http protocols', () => {
   assert.equal(normalizeOrigin('not a url'), null);
   assert.equal(normalizeOrigin(' '), null);
 });
+
+
+test('unspecified NODE_ENV fails closed for browser origins', async () => {
+  const options = createCorsOptions({});
+  assert.equal(await checkOrigin(options, 'https://attacker.example'), false);
+});
