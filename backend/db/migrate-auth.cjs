@@ -5,10 +5,12 @@ const { join } = require('path');
 dotenv.config({ path: join(__dirname, '../.env') });
 
 const { createDatabasePool } = require('./postgres.cjs');
+const { assertLegacyIntegerMigrationAllowed } = require('./legacy-migration-guard.cjs');
 const pool = createDatabasePool({ purpose: 'migration' });
 const { isPostgresIntegerColumn } = require('./schema-guard.cjs');
 
 async function migrateAuth() {
+  assertLegacyIntegerMigrationAllowed();
   if (!pool) {
     console.log("⚠️ Database disabled - skipping auth migration");
     return;
