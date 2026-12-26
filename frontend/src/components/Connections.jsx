@@ -43,8 +43,8 @@ export default function Connections() {
     ]).then(([onboarding, meta]) => {
       if (!active) return
       if (onboarding.status === 'fulfilled') {
-        setWhatsapp(onboarding.value.data?.whatsapp_number || '')
-        setCalLink(onboarding.value.data?.cal_link || '')
+        setWhatsapp(onboarding.value.whatsapp_number || '')
+        setCalLink(onboarding.value.cal_link || '')
       }
       if (meta.status === 'fulfilled') {
         setMetaState({ enabled: Boolean(meta.value.enabled), connections: meta.value.connections || [] })
