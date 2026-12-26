@@ -37,7 +37,19 @@ function resolveWebhookUrl(slug) {
   const path = WEBHOOK_MAP[slug];
   if (!path) throw new Error(`Unknown engine slug: "${slug}". Not in WEBHOOK_MAP.`);
 
-  return `${baseUrl}${path}`;
+  let base;
+  try {
+    base = new URL(baseUrl);
+  } catch {
+    throw new Error('N8N_BASE_URL is invalid');
+  }
+  if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password) {
+    throw new Error('N8N_BASE_URL must be an HTTP(S) URL without embedded credentials');
+  }
+
+  // The mapped webhook paths are absolute. URL resolution avoids duplicate
+  // "/webhook" segments when the configured base already includes a path.
+  return new URL(path, base).toString();
 }
 
 /**
@@ -139,4 +151,4 @@ async function pingAllEngines() {
   };
 }
 
-module.exports = { triggerWorkflow, pingEngine, pingAllEngines, WEBHOOK_MAP, ALL_ENGINE_SLUGS };
+module.exports = { triggerWorkflow, pingEngine, pingAllEngines, resolveWebhookUrl, WEBHOOK_MAP, ALL_ENGINE_SLUGS };
