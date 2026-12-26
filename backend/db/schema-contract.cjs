@@ -140,6 +140,7 @@ const REQUIRED_CONSTRAINTS = [
  ];
 
 const REQUIRED_DEFINITIONS = [
+  { table: 'shared_memory', contains: 'FOREIGN KEY (parent_id) REFERENCES shared_memory(id)' },
   { table: 'users', contains: 'FOREIGN KEY (brand_id) REFERENCES brands(brand_id)' },
   { table: 'engine_jobs', contains: 'FOREIGN KEY (brand_id) REFERENCES brands(brand_id)' },
   { table: 'agent_logs', contains: 'FOREIGN KEY (brand_id) REFERENCES brands(brand_id)' },
