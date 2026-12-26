@@ -63,6 +63,9 @@
 15. Fixed n8n webhook URL resolution so a configured base ending in `/webhook` does not produce `/webhook/webhook/...`; internal webhook URLs are no longer exposed in command responses.
 16. Scoped Tester job lookup by both `job_id` and `brand_id` to prevent cross-brand job-existence disclosure.
 17. Added disposable-PostgreSQL integration tests with a local mock n8n server to verify job persistence precedes dispatch and callbacks complete the same job. Real external n8n workflows still need the callback header/URL configured; no external n8n account was changed.
+18. Added a dedicated 300-requests/minute callback limiter and excluded only the authenticated callback path from the general API limiter so normal job completion traffic is not starved by the user-facing limit.
+19. Legacy raw bcrypt inputs over 72 UTF-8 bytes are rejected rather than silently truncated; new SHA-256-prehashed bcrypt hashes support the full password policy, and existing supported hashes upgrade after login.
+20. The local lifecycle integration test now exercises the authenticated HTTP engine route -> local mock n8n webhook -> authenticated callback -> persisted completed status path.
 \n
 ## Engine job lifecycle contract
 
@@ -97,6 +100,18 @@ Do not place the callback secret in workflow payloads or query strings. Terminal
 5. Implement proper MCP protocol transport and register only real tools with per-request authenticated tenant context, input schemas, timeouts, and audit logging.
 6. Add end-to-end CI tests that exercise registration -> authenticated API request -> queued/engine execution -> status/result retrieval -> tenant-isolation checks using disposable services.
 7. Keep deployment, production credentials, external provider provisioning, and infrastructure changes out of scope until the owner explicitly changes that scope.
+
+
+## Latest exact-code verification
+
+GitHub Actions run [51959197735](https://github.com/saifabedin/Ecm-ai/actions/runs/51959197735) ran against code commit `46249f6c8061c920e5d5daf995b55a675635c304`:
+
+- Lint: PASS.
+- Syntax: PASS.
+- PostgreSQL migration families: both ran twice; schema verification passed after each.
+- Node test suite: 160 passed, 0 failed, 0 skipped.
+- Frontend build: PASS.
+- Docker image build: still running at the time this note was added; it is a CI-local build only and is not pushed or deployed.
 
 ## Current acceptance status
 
