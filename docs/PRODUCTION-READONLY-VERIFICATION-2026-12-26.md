@@ -85,3 +85,36 @@ The API's active routes/auth use `brand_id` UUID claims. The queue worker valida
 - This file records findings only; it does not modify runtime code or production data.
 - Read-only SQL and schema/catalog inspection completed on the Neon production branch.
 - No live deployment, production migration, data mutation, or branch-protection change was performed.
+
+
+## Follow-up verification — exact P1 head and API/worker route review (2026-12-26)
+
+### Exact-head CI after this verification record
+
+- Documentation commit: `5c92038d88c5b143ed4f1d2a741d431d080e3532`.
+- GitHub Actions run [51955165610](https://github.com/saifabedin/Ecm-ai/actions/runs/51955165610) completed successfully on that exact commit.
+- Jobs: lint PASS; syntax PASS; PostgreSQL/Redis-backed tests PASS; frontend build PASS; Docker build PASS.
+- Test summary from job logs: 120 passed, 0 failed, 0 skipped.
+- The CI database was a disposable pgvector PostgreSQL 16 service with loopback connection only. Both migration families ran twice and schema verification passed. This is fresh-install/idempotency evidence, not proof of compatibility with the live production schema described above.
+
+### API route-level review
+
+- `src/utils/engineHandler.js` applies JWT authentication, UUID brand validation, and JWT brand ownership verification before engine run/status handlers. Status lookup includes both `job_id` and `brand_id`.
+- `src/routes/command.js` applies the same authentication/brand ownership stack and scopes command audit rows and optimizer/status queries by `brand_id`.
+- `src/routes/engines/db-migration.js` is intentionally fail-closed and returns HTTP 503 after authentication/ownership checks; tenant users cannot run migrations through this route.
+- These checks are code-level route evidence only. They do not overcome the live API/schema mismatch: active auth and runtime SQL still expect UUID `users.user_id/brand_id` and `brands.business_name`, while the inspected `public` tables use integer tenant identity and a reduced brands table.
+
+### Worker and MCP review
+
+- The queue worker creates a verified tenant context before processing and rejects missing, malformed, or sentinel tenant identifiers. Its DB log and legacy memory helpers still use the tenant-ID schema family. No verified mapping from API JWT `brand_id` UUID to worker `tenant_id` was found.
+- `backend/mcp/server.cjs` remains a placeholder: it authenticates a bearer key and echoes tool names/arguments; it does not call a database or implement the advertised search/generate/analyze operations. MCP database access and tenant isolation are therefore not verified or implemented in this server file.
+
+### Protection settings attempt
+
+- Attempted to enable protection on Neon branch `production` using Neon control-plane metadata. Neon rejected the change with HTTP 422: branch protection is unavailable on the current plan. No protection setting changed.
+- GitHub `main` was previously observed unprotected. A GitHub ruleset/protection change was not made in this step.
+- Operational implication: branch protection needs a supported plan or an alternative manual release-control procedure; do not assume protected-branch enforcement is active.
+
+### Updated decision
+
+P1's exact-head CI is green, and the API engine/command route middleware review is positive. **P1 remains blocked from merge and deployment** by the confirmed production identity-schema mismatch, migration-ledger incompatibility, unresolved API-to-worker identity mapping, unavailable runtime hosting configuration, and MCP placeholder implementation. No production DDL/DML, migration, deployment, or service configuration change was performed.
