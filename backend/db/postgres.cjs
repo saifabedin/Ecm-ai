@@ -30,9 +30,11 @@ function resolveDatabaseConfig({
     throw new Error(`Unsupported database connection purpose: ${purpose}`);
   }
 
-  const connectionString = purpose === 'migration' || purpose === 'seed'
+  const connectionString = purpose === 'migration'
     ? (env.NEON_DATABASE_URL || (env.NODE_ENV === 'test' ? env.DATABASE_URL : null))
-    : env.DATABASE_URL;
+    : purpose === 'seed'
+      ? (env.NEON_DATABASE_URL || env.DATABASE_URL)
+      : env.DATABASE_URL;
 
   if (!connectionString) {
     const required = purpose === 'runtime' ? 'DATABASE_URL' : 'NEON_DATABASE_URL';
