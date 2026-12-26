@@ -66,6 +66,8 @@ test('Meta OAuth configuration fails closed unless explicitly enabled and comple
     META_LOGIN_CONFIG_ID: 'config-123',
     META_OAUTH_REDIRECT_URI: 'https://api.example.test/api/integrations/meta/callback',
     OAUTH_FRONTEND_URL: 'https://app.example.test',
+    FRONTEND_URL: 'https://app.example.test',
+    ALLOWED_ORIGINS: 'https://app.example.test',
     OAUTH_TOKEN_ENCRYPTION_KEY: key.toString('hex'),
     META_GRAPH_API_VERSION: 'v27.0',
     NODE_ENV: 'production',
