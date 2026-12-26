@@ -125,8 +125,7 @@ async function handleDeploy(brand_id, args, user) {
 }
 
 // ─── /test ────────────────────────────────────────────────────────────────────
-// Runs a test ping on a specific engine (or all engines if no engine_id given).
-// Validates that: HTTP 2xx received AND response contains brand_id.
+// Reports safe engine readiness for one or all engines without invoking workflows.
 //
 // args: { engine_id?: string }
 async function handleTest(brand_id, args) {
