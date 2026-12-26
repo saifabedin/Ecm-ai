@@ -39,7 +39,7 @@ Do not perform an automatic `tenant_id` to `brand_id` cast or copy. First define
 
 ## Automation provider replacement
 
-The current active engine dispatcher is coupled to `src/utils/n8n.js` and a 15-entry webhook route map. The repository contains the dispatcher and callback contract, but the actual external workflow definitions were not found in the inspected repository paths. A replacement provider therefore needs both endpoint configuration and recreated/imported workflow definitions.
+The active engine dispatcher now uses `src/utils/engineWebhook.js`, a provider-neutral adapter configured by `ENGINE_WEBHOOKS_JSON` (engine slug to unique HTTPS webhook URL). `src/utils/n8n.js` remains only as a backwards-compatible import shim. The repository contains the dispatcher and callback contract, but the actual external workflow definitions were not found in the inspected repository paths. A replacement provider therefore needs both endpoint configuration and recreated/imported workflow definitions.
 
 ### Recommended quickest visual replacement: Activepieces Cloud
 
@@ -70,11 +70,22 @@ Pipedream's official documentation says Workflows were deprecated effective Dece
 Official reference:
 - https://pipedream.com/docs/workflows
 
+## Provider-neutral adapter implementation (working branch)
+
+- Added `src/utils/engineWebhook.js` with strict per-engine URL configuration via `ENGINE_WEBHOOKS_JSON`.
+- Webhook URLs must be HTTPS outside local CI tests; embedded credentials and fragments are rejected.
+- Outbound workflow requests carry `X-ECM-ENGINE-SECRET`; the flow must validate this secret before performing work.
+- The callback endpoint now uses `ENGINE_CALLBACK_SECRET` rather than an n8n-named secret.
+- Health checks remain non-invasive and report `unverified`; they never POST to an execution webhook.
+- The job is still persisted before the external webhook is called, and the callback remains tenant-scoped and idempotent.
+- `.env.example` now documents the generic provider variables. Actual Activepieces URLs/secrets are intentionally absent until the user creates the flows and provides the configuration.
+- `src/utils/n8n.js` is retained as a backward-compatible shim only; new code imports the generic adapter.
+
 ## Next implementation sequence
 
 1. Keep P1 unmerged.
 2. Quarantine the legacy BullMQ worker until its tenant identity and DB schema are migrated deliberately.
-3. Make the engine webhook dispatcher provider-neutral while preserving the existing persist-before-dispatch and authenticated callback guarantees.
+3. Verify the provider-neutral adapter with the full GitHub Actions suite and inspect exact-head results.
 4. Use Activepieces Cloud for a small proof-of-concept flow first; do not claim all engines work until each required flow has been rebuilt and exercised end-to-end.
 5. Add provider-specific integration tests using a local HTTP mock; do not require an external account or deploy for CI.
 6. Only after the worker blocker, provider adapter, and regression tests are complete, perform final P1 review.
