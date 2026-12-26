@@ -25,11 +25,21 @@ function getMetaConfig(env = process.env) {
   const redirect = new URL(redirectUri);
   const frontend = new URL(frontendUrl);
   const production = env.NODE_ENV === 'production';
+  const allowedOrigins = new Set([
+    env.FRONTEND_URL,
+    ...(typeof env.ALLOWED_ORIGINS === 'string' ? env.ALLOWED_ORIGINS.split(',') : []),
+  ].map(value => {
+    try { return new URL(value.trim()).origin; } catch { return null; }
+  }).filter(Boolean));
   if (production && (redirect.protocol !== 'https:' || frontend.protocol !== 'https:')) {
     throw new Error('Meta OAuth redirect and frontend URLs must use HTTPS in production');
   }
-  if (redirect.username || redirect.password || redirect.hash || frontend.username || frontend.password || frontend.hash) {
-    throw new Error('Meta OAuth URLs contain unsupported URL components');
+  if (redirect.username || redirect.password || redirect.hash || redirect.search ||
+      frontend.username || frontend.password || frontend.hash ||
+      redirect.pathname !== '/api/integrations/meta/callback' ||
+      frontend.pathname !== '/' || !allowedOrigins.has(frontend.origin) ||
+      !/^\\d+$/.test(env.META_APP_ID)) {
+    throw new Error('Meta OAuth URLs, app ID or frontend origin are invalid');
   }
   return {
     enabled: true,
