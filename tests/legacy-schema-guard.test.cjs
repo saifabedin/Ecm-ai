@@ -166,3 +166,16 @@ test('shared-memory migration uses one transaction and rolls back DDL failures',
   assert.ok(migration.includes('client.release()'));
   assert.equal(migration.includes('await pool.query('), false);
 });
+
+
+test('both memory migrations enforce concrete tenant IDs at the database layer', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const legacy = fs.readFileSync(path.join(__dirname, '../backend/db/migrate.cjs'), 'utf8');
+  const shared = fs.readFileSync(path.join(__dirname, '../backend/db/migrate-shared-memory.cjs'), 'utf8');
+  for (const migration of [legacy, shared]) {
+    assert.match(migration, /ALTER COLUMN tenant_id DROP DEFAULT/);
+    assert.match(migration, /ALTER COLUMN tenant_id SET NOT NULL/);
+    assert.match(migration, /CHECK \(BTRIM\(tenant_id\) <> '' AND LOWER\(BTRIM\(tenant_id\)\) NOT IN \('global', 'default'\)\)/);
+  }
+});
