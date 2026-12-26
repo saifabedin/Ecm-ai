@@ -31,6 +31,7 @@ function createCorsOptions(env = process.env) {
       return callback(null, false);
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+    credentials: true,
     allowedHeaders: ['Content-Type', 'Authorization', 'x-brand-id'],
   };
 }
