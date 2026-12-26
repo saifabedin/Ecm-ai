@@ -13,7 +13,7 @@
  *   Admin:  admin@ecm.local / Admin@ECM2024!
  */
 
-require('dotenv').config({ path: require('path').resolve(__dirname, '../../../.env') });
+require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env') });
 
 const crypto = require('crypto');
 const { createDatabasePool } = require('../../backend/db/postgres.cjs');
