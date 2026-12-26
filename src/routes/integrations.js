@@ -155,12 +155,14 @@ router.post('/meta/deauthorize', async (req, res) => {
   let config;
   try { config = getMetaConfig(); } catch { return res.status(503).json({ error: 'META_CALLBACK_NOT_CONFIGURED' }); }
   if (!config.enabled) return res.status(503).json({ error: 'META_CALLBACK_DISABLED' });
+  let userId;
+  try { ({ userId } = readMetaSignedRequest(req, config)); }
+  catch { return res.status(400).json({ error: 'INVALID_META_SIGNED_REQUEST' }); }
   try {
-    const { userId } = readMetaSignedRequest(req, config);
     await deleteMetaUserData(userId);
     return res.status(200).json({ success: true });
   } catch {
-    return res.status(400).json({ error: 'INVALID_META_SIGNED_REQUEST' });
+    return res.status(500).json({ error: 'META_DEAUTHORIZATION_FAILED' });
   }
 });
 
@@ -168,8 +170,10 @@ router.post('/meta/data-deletion', async (req, res) => {
   let config;
   try { config = getMetaConfig(); } catch { return res.status(503).json({ error: 'META_CALLBACK_NOT_CONFIGURED' }); }
   if (!config.enabled) return res.status(503).json({ error: 'META_CALLBACK_DISABLED' });
+  let userId;
+  try { ({ userId } = readMetaSignedRequest(req, config)); }
+  catch { return res.status(400).json({ error: 'INVALID_META_SIGNED_REQUEST' }); }
   try {
-    const { userId } = readMetaSignedRequest(req, config);
     await deleteMetaUserData(userId);
     const confirmationCode = crypto.randomUUID();
     const statusUrl = new URL(config.frontendUrl);
@@ -179,7 +183,7 @@ router.post('/meta/data-deletion', async (req, res) => {
       confirmation_code: confirmationCode,
     });
   } catch {
-    return res.status(400).json({ error: 'INVALID_META_SIGNED_REQUEST' });
+    return res.status(500).json({ error: 'META_DATA_DELETION_FAILED' });
   }
 });
 
