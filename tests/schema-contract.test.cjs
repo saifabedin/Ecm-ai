@@ -18,7 +18,9 @@ function validSnapshot() {
   const constraints = REQUIRED_CONSTRAINTS.map(item => ({
     table_name: item.table,
     constraint_name: item.name,
-    definition: 'PRIMARY KEY (id)',
+    definition: item.name === 'shared_memory_tenant_id_real_check'
+      ? "CHECK (btrim(tenant_id) <> '' AND lower(btrim(tenant_id)) NOT IN ('global', 'default'))"
+      : 'PRIMARY KEY (id)',
   }));
   for (const item of REQUIRED_DEFINITIONS) {
     constraints.push({
@@ -27,11 +29,6 @@ function validSnapshot() {
       definition: item.contains,
     });
   }
-  constraints.push({
-    table_name: 'shared_memory',
-    constraint_name: 'shared_memory_tenant_id_real_check',
-    definition: "CHECK (btrim(tenant_id) <> '' AND lower(btrim(tenant_id)) NOT IN ('global', 'default'))",
-  });
   return { columns, indexes: [...REQUIRED_INDEXES], constraints };
 }
 
