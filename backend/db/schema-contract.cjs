@@ -183,6 +183,46 @@ async function readSchemaSnapshot(client) {
   };
 }
 
+async function assertExistingConstraintContract(client, tables = Object.keys(CORE_CONTRACT)) {
+  const result = await client.query(
+    `SELECT rel.relname AS table_name, con.conname AS constraint_name,
+            pg_get_constraintdef(con.oid) AS definition
+     FROM pg_constraint con
+     JOIN pg_class rel ON rel.oid = con.conrelid
+     JOIN pg_namespace ns ON ns.oid = rel.relnamespace
+     WHERE ns.nspname = 'public' AND rel.relname = ANY($1::text[])`,
+    [tables],
+  );
+  const existingTables = new Set(result.rows.map(row => row.table_name));
+  const errors = [];
+
+  for (const required of REQUIRED_CONSTRAINTS) {
+    if (!tables.includes(required.table) || !existingTables.has(required.table)) continue;
+    if (required.table === 'shared_memory' && required.name === 'shared_memory_tenant_id_real_check') continue;
+    if (!result.rows.some(row => row.table_name === required.table && row.constraint_name === required.name)) {
+      errors.push('Missing existing constraint ' + required.table + '.' + required.name);
+    }
+  }
+
+  for (const required of REQUIRED_DEFINITIONS) {
+    if (!tables.includes(required.table) || !existingTables.has(required.table)) continue;
+    if (!result.rows.some(row => row.table_name === required.table && row.definition.includes(required.contains))) {
+      errors.push('Incompatible or missing existing constraint on ' + required.table + ': ' + required.contains);
+    }
+  }
+
+  const tenantCheck = result.rows.find(row =>
+    row.table_name === 'shared_memory' && row.constraint_name === 'shared_memory_tenant_id_real_check');
+  if (tenantCheck && (!/global/.test(tenantCheck.definition) || !/default/.test(tenantCheck.definition))) {
+    errors.push('Existing shared_memory tenant check does not reject global and default sentinels');
+  }
+
+  if (errors.length) {
+    throw new Error('Database constraint preflight failed before DDL: ' + errors.join('; '));
+  }
+  return result.rows;
+}
+
 async function assertExistingColumnTypes(client, tables = Object.keys(CORE_CONTRACT)) {
   const result = await client.query(
     `SELECT table_name, column_name, data_type, udt_name, is_nullable
@@ -284,6 +324,7 @@ module.exports = {
   REQUIRED_DEFINITIONS,
   readSchemaSnapshot,
   assertExistingColumnTypes,
+  assertExistingConstraintContract,
   validateSchemaSnapshot,
   assertDatabaseSchemaContract,
 };
