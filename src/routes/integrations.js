@@ -279,8 +279,10 @@ router.post('/meta/start', metaOAuthStartLimiter, async (req, res, next) => {
 router.get('/meta/status', async (req, res, next) => {
   try {
     const connectionsResult = await query(
-      `SELECT id, provider, provider_user_name, status, granted_scopes,
-              connected_at, token_expires_at
+      `SELECT id, provider, provider_user_name,
+              CASE WHEN status = 'connected' AND token_expires_at IS NOT NULL AND token_expires_at <= NOW()
+                   THEN 'reauthorization_required' ELSE status END AS status,
+              granted_scopes, connected_at, token_expires_at
        FROM oauth_connections
        WHERE brand_id = $1 AND provider = 'meta'
        ORDER BY connected_at DESC`,
