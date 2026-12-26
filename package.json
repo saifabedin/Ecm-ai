@@ -12,6 +12,7 @@
     "migrate": "node src/database/migrate.js",
     "migrate:saas": "node backend/db/migrate-saas.cjs",
     "migrate:shared-memory": "node backend/db/migrate-shared-memory.cjs",
+    "migrate:shared-memory": "node backend/db/migrate-shared-memory.cjs",
     "seed": "node src/database/seed.js",
     "test": "node --test 'tests/**/*.test.cjs' 'src/**/*.test.js'",
     "test:watch": "node --test --watch 'tests/**/*.test.cjs'",
