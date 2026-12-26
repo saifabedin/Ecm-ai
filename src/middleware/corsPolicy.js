@@ -18,7 +18,7 @@ function createCorsOptions(env = process.env) {
       ...(typeof env.ALLOWED_ORIGINS === 'string' ? env.ALLOWED_ORIGINS.split(',').map(normalizeOrigin) : []),
     ].filter(Boolean)
   );
-  const allowAnyOriginInDevelopment = env.NODE_ENV !== 'production' && configuredOrigins.size === 0;
+  const allowAnyOriginInDevelopment = env.NODE_ENV === 'development' && configuredOrigins.size === 0;
 
   return {
     origin(origin, callback) {
