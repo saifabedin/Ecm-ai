@@ -8,7 +8,7 @@ export default function Dashboard() {
 
   async function loadWorkspace() {
     setState(current => ({ ...current, loading: true, error: '' }));
-    const [onboarding, meta] = await Promise.allSettled([
+    const [onboarding, meta, jobs] = await Promise.allSettled([
       apiFetch('/api/onboarding/status'),
       apiFetch('/api/integrations/meta/status'),
       apiFetch('/api/engines/jobs?limit=8'),
