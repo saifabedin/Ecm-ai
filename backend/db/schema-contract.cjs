@@ -136,6 +136,18 @@ const CORE_CONTRACT = {
     created_at: ['timestamp with time zone', 'timestamptz', 'NO'],
     updated_at: ['timestamp with time zone', 'timestamptz', 'NO'],
   },
+  content_drafts: {
+    id: ['uuid', 'uuid', 'NO'],
+    brand_id: ['uuid', 'uuid', 'NO'],
+    created_by_user_id: ['uuid', 'uuid', 'YES'],
+    platform: ['character varying', 'varchar', 'NO'],
+    title: ['character varying', 'varchar', 'NO'],
+    caption: ['text', 'text', 'NO'],
+    content: ['jsonb', 'jsonb', 'NO'],
+    status: ['character varying', 'varchar', 'NO'],
+    created_at: ['timestamp with time zone', 'timestamptz', 'NO'],
+    updated_at: ['timestamp with time zone', 'timestamptz', 'NO'],
+  },
   oauth_pending_connections: {
     id: ['uuid', 'uuid', 'NO'],
     ticket_hash: ['character', 'bpchar', 'NO'],
@@ -223,6 +235,8 @@ const REQUIRED_INDEXES = [
   'idx_oauth_audit_brand_created',
   'idx_oauth_ad_account_preferences_brand',
   'idx_oauth_pending_connections_expiry',
+  'idx_content_drafts_brand_updated',
+  'idx_content_drafts_brand_platform_status',
 ];
 
 const REQUIRED_CONSTRAINTS = [
@@ -245,6 +259,13 @@ const REQUIRED_CONSTRAINTS = [
   { table: 'oauth_ad_account_preferences', name: 'oauth_ad_account_preferences_provider_asset_unique' },
   { table: 'oauth_pending_connections', name: 'oauth_pending_connections_pkey' },
   { table: 'oauth_pending_connections', name: 'oauth_pending_connections_ticket_hash_key' },
+  { table: 'content_drafts', name: 'content_drafts_pkey' },
+  { table: 'content_drafts', name: 'content_drafts_brand_id_fkey' },
+  { table: 'content_drafts', name: 'content_drafts_created_by_user_id_fkey' },
+  { table: 'content_drafts', name: 'content_drafts_platform_check' },
+  { table: 'content_drafts', name: 'content_drafts_content_check' },
+  { table: 'content_drafts', name: 'content_drafts_status_check' },
+  { table: 'content_drafts', name: 'content_drafts_id_brand_id_key' },
   { table: 'oauth_ad_account_preferences', name: 'oauth_ad_account_preferences_agency_billing_check' },
  ];
 
@@ -392,6 +413,7 @@ const INDEX_TABLE_PREFIXES = {
   oauth_audit_events: ['idx_oauth_audit_'],
   oauth_ad_account_preferences: ['idx_oauth_ad_account_preferences_'],
   oauth_pending_connections: ['idx_oauth_pending_connections_'],
+  content_drafts: ['idx_content_drafts_'],
 };
 
 function validateSchemaSnapshot(snapshot, tables = Object.keys(CORE_CONTRACT)) {
