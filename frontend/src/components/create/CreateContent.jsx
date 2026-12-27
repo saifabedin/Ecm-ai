@@ -97,8 +97,8 @@ export default function CreateContent() {
   const pollJobStatus = async (jobId, maxAttempts = 60, intervalMs = 3000) => {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const status = await apiFetch(`/api/jobs/${jobId}`)
-      if (status.state === 'completed') return status
-      if (status.state === 'failed') throw new Error(status.failedReason || 'Job failed')
+      if (status.status === 'done') return status
+      if (status.status === 'failed') throw new Error(status.error || 'Generation job failed')
       await new Promise((r) => setTimeout(r, intervalMs))
     }
     throw new Error('Job timed out')
@@ -116,11 +116,12 @@ export default function CreateContent() {
         goal: inputs.goal,
         tone: inputs.tone,
       }
-      const queued = await apiFetch('/api/orchestrator', {
+      const queued = await apiFetch('/api/engines/content-generation/run', {
         method: 'POST',
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ input: payload, options: {} }),
       })
-      const result = await pollJobStatus(queued.jobId)
+      if (!queued.job_id) throw new Error('The content engine did not return a job ID.')
+      const result = await pollJobStatus(queued.job_id)
       if (result && result.result) {
         const content = result.result
         setGeneratedContent({
@@ -154,11 +155,12 @@ export default function CreateContent() {
         tone: inputs.tone,
         regenerate: true,
       }
-      const queued = await apiFetch('/api/orchestrator', {
+      const queued = await apiFetch('/api/engines/content-generation/run', {
         method: 'POST',
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ input: payload, options: {} }),
       })
-      const result = await pollJobStatus(queued.jobId)
+      if (!queued.job_id) throw new Error('The content engine did not return a job ID.')
+      const result = await pollJobStatus(queued.job_id)
       if (result && result.result) {
         const content = result.result
         setGeneratedContent({
