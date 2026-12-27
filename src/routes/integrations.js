@@ -606,6 +606,20 @@ router.put('/meta/assets', requireAdmin, async (req, res, next) => {
           preference.management_mode, preference.billing_owner, agencyBusinessId, req.user.user_id]
       );
     }
+    await client.query(
+      `INSERT INTO oauth_audit_events
+        (brand_id, user_id, provider, event_type, outcome, metadata)
+       VALUES ($1, $2, 'meta', 'meta_ad_account_preferences_updated', 'success', $3::jsonb)`,
+      [req.brand_id, req.user.user_id, JSON.stringify({
+        connection_id,
+        selected_account_count: asset_ids.length,
+        preferences: account_preferences.map(preference => ({
+          provider_asset_id: preference.provider_asset_id,
+          management_mode: preference.management_mode,
+          billing_owner: preference.billing_owner,
+        })),
+      })]
+    );
     await client.query('COMMIT');
     return res.json({ success: true, selected_count: asset_ids.length, preferences_saved: account_preferences.length });
   } catch (error) {
