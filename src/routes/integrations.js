@@ -11,6 +11,7 @@ const {
   META_COOKIE_NAME,
   META_ALLOWED_DATE_PRESETS,
   getMetaConfig,
+  getMetaStateCookieOptions,
   createOAuthState,
   hashOAuthState,
   safeStringEqual,
@@ -50,22 +51,11 @@ function metaConfigOrNull() {
 }
 
 function setStateCookie(res, state, config) {
-  res.cookie(META_COOKIE_NAME, state, {
-    httpOnly: true,
-    secure: config.secureCookie,
-    sameSite: 'lax',
-    path: '/api/integrations/meta/callback',
-    maxAge: STATE_TTL_MS,
-  });
+  res.cookie(META_COOKIE_NAME, state, getMetaStateCookieOptions(config, STATE_TTL_MS));
 }
 
 function clearStateCookie(res, config) {
-  res.clearCookie(META_COOKIE_NAME, {
-    httpOnly: true,
-    secure: config?.secureCookie === true,
-    sameSite: 'lax',
-    path: '/api/integrations/meta/callback',
-  });
+  res.clearCookie(META_COOKIE_NAME, getMetaStateCookieOptions(config));
 }
 
 function redirectFrontend(res, config, status, reason) {
