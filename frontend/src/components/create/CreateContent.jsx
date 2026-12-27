@@ -17,6 +17,7 @@ import PhoneMockup from './PhoneMockup'
 import OutputDetails from './OutputDetails'
 import VideoGenerator from './VideoGenerator'
 import { apiFetch } from '../../utils/api.js'
+import { startEngineJob, waitForEngineJob } from '../../utils/engineJobs.js'
 
 export default function CreateContent() {
   /* ─── Tabs ─── */
@@ -94,15 +95,7 @@ export default function CreateContent() {
 
 
   /* ─── Handlers ─── */
-  const pollJobStatus = async (jobId, maxAttempts = 60, intervalMs = 3000) => {
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const status = await apiFetch('/api/engines/content-generation/status/' + encodeURIComponent(jobId))
-      if (status.status === 'done') return status
-      if (status.status === 'failed') throw new Error(status.error || 'Generation job failed')
-      await new Promise((r) => setTimeout(r, intervalMs))
-    }
-    throw new Error('Job timed out')
-  }
+
 
   const handleGenerate = useCallback(async () => {
     setIsGenerating(true)
@@ -117,12 +110,8 @@ export default function CreateContent() {
         goal: inputs.goal,
         tone: inputs.tone,
       }
-      const queued = await apiFetch('/api/engines/content-generation/run', {
-        method: 'POST',
-        body: JSON.stringify({ input: payload, options: {} }),
-      })
-      if (!queued.job_id) throw new Error('The content engine did not return a job ID.')
-      const result = await pollJobStatus(queued.job_id)
+      const queued = await startEngineJob('content-generation', payload)
+      const result = await waitForEngineJob('content-generation', queued.job_id)
       if (result && result.result) {
         const content = result.result
         setGeneratedContent({
