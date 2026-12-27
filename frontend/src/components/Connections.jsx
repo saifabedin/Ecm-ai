@@ -227,21 +227,43 @@ export default function Connections() {
                   </span>
                 </div>
                 <div className="space-y-2">
+                  <p className="text-sm font-medium text-gray-700 dark:text-gray-200">Facebook Pages</p>
+                  {(connection.assets || []).filter(asset => asset.asset_type === 'page').length
+                    ? connection.assets.filter(asset => asset.asset_type === 'page').map(asset => (
+                      <div key={asset.id} className="rounded-md border border-gray-100 dark:border-gray-700 px-3 py-2">
+                        <p className="text-sm font-medium text-gray-900 dark:text-white">{asset.name}</p>
+                        <p className="text-xs text-gray-500">{asset.provider_asset_id}</p>
+                      </div>
+                    ))
+                    : <p className="text-sm text-gray-500">No Facebook Pages were shared.</p>}
+                  <p className="text-sm font-medium text-gray-700 dark:text-gray-200 pt-2">Instagram professional accounts</p>
+                  {(connection.assets || []).filter(asset => asset.asset_type === 'instagram_account').length
+                    ? connection.assets.filter(asset => asset.asset_type === 'instagram_account').map(asset => (
+                      <div key={asset.id} className="rounded-md border border-gray-100 dark:border-gray-700 px-3 py-2">
+                        <p className="text-sm font-medium text-gray-900 dark:text-white">{asset.name}</p>
+                        <p className="text-xs text-gray-500">{asset.provider_asset_id}</p>
+                      </div>
+                    ))
+                    : <p className="text-sm text-gray-500">No linked Instagram professional accounts were found.</p>}
+                </div>
+                <div className="space-y-2">
                   <p className="text-sm font-medium text-gray-700 dark:text-gray-200">Ad accounts</p>
                   {(connection.assets || []).filter(asset => asset.asset_type === 'ad_account').length === 0 ? (
                     <p className="text-sm text-gray-500">No ad accounts were shared with this connection.</p>
                   ) : connection.assets.filter(asset => asset.asset_type === 'ad_account').map(asset => (
-                    <div key={asset.id} className="flex items-center gap-3 rounded-md px-2 py-2 hover:bg-gray-50 dark:hover:bg-gray-700">
-                      <input
-                        type="checkbox"
-                        checked={(selectedAssets[connection.id] || []).includes(asset.provider_asset_id)}
-                        onChange={event => toggleAsset(connection.id, asset.provider_asset_id, event.target.checked)}
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm text-gray-900 dark:text-white">{asset.name}</span>
-                        <span className="block text-xs text-gray-500">{asset.provider_asset_id}{asset.currency ? ` · ${asset.currency}` : ''}{asset.timezone_name ? ` · ${asset.timezone_name}` : ''}</span>
-                      </span>
-                      {asset.selected && <span className="text-xs text-green-700 dark:text-green-300">Selected</span>}
+                    <div key={asset.id} className="rounded-md px-2 py-2 hover:bg-gray-50 dark:hover:bg-gray-700">
+                      <label className="flex items-center gap-3">
+                        <input
+                          type="checkbox"
+                          checked={(selectedAssets[connection.id] || []).includes(asset.provider_asset_id)}
+                          onChange={event => toggleAsset(connection.id, asset.provider_asset_id, event.target.checked)}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm text-gray-900 dark:text-white">{asset.name}</span>
+                          <span className="block text-xs text-gray-500">{asset.provider_asset_id}{asset.currency ? ` · ${asset.currency}` : ''}{asset.timezone_name ? ` · ${asset.timezone_name}` : ''}</span>
+                        </span>
+                        {asset.selected && <span className="text-xs text-green-700 dark:text-green-300">Selected</span>}
+                      </label>
                       {(selectedAssets[connection.id] || []).includes(asset.provider_asset_id) && (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
                           <label className="text-xs text-gray-600 dark:text-gray-300">
@@ -291,7 +313,7 @@ export default function Connections() {
             )}
           </>
         )}
-        <p className="text-xs text-gray-500 dark:text-gray-400">ECM-AI requests read-only ads access. It will not create, edit, pause or activate campaigns through this connection.</p>
+        <p className="text-xs text-gray-500 dark:text-gray-400">Connected Pages and Instagram accounts are shown here. Ads access is currently read-only; campaign creation and spend controls remain disabled until Meta approves the required permissions.</p>
       </section>
 
       <section className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-100 dark:border-gray-700 shadow-sm space-y-5">
