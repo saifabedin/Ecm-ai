@@ -96,6 +96,7 @@ const CORE_CONTRACT = {
     state_hash: ['character', 'bpchar', 'NO'],
     brand_id: ['uuid', 'uuid', 'NO'],
     user_id: ['uuid', 'uuid', 'NO'],
+    browser_nonce_hash: ['character', 'bpchar', 'YES'],
     provider: ['character varying', 'varchar', 'NO'],
     expires_at: ['timestamp with time zone', 'timestamptz', 'NO'],
     consumed_at: ['timestamp with time zone', 'timestamptz', 'YES'],
@@ -134,6 +135,25 @@ const CORE_CONTRACT = {
     metadata: ['jsonb', 'jsonb', 'NO'],
     created_at: ['timestamp with time zone', 'timestamptz', 'NO'],
     updated_at: ['timestamp with time zone', 'timestamptz', 'NO'],
+  },
+  oauth_pending_connections: {
+    id: ['uuid', 'uuid', 'NO'],
+    ticket_hash: ['character', 'bpchar', 'NO'],
+    brand_id: ['uuid', 'uuid', 'NO'],
+    user_id: ['uuid', 'uuid', 'NO'],
+    browser_nonce_hash: ['character', 'bpchar', 'NO'],
+    provider: ['character varying', 'varchar', 'NO'],
+    provider_user_id: ['character varying', 'varchar', 'NO'],
+    provider_user_name: ['character varying', 'varchar', 'YES'],
+    access_token_ciphertext: ['bytea', 'bytea', 'NO'],
+    access_token_iv: ['bytea', 'bytea', 'NO'],
+    access_token_tag: ['bytea', 'bytea', 'NO'],
+    token_expires_at: ['timestamp with time zone', 'timestamptz', 'YES'],
+    granted_scopes: ['ARRAY', '_text', 'NO'],
+    assets: ['jsonb', 'jsonb', 'NO'],
+    expires_at: ['timestamp with time zone', 'timestamptz', 'NO'],
+    consumed_at: ['timestamp with time zone', 'timestamptz', 'YES'],
+    created_at: ['timestamp with time zone', 'timestamptz', 'NO'],
   },
   oauth_ad_account_preferences: {
     id: ['uuid', 'uuid', 'NO'],
@@ -201,6 +221,7 @@ const REQUIRED_INDEXES = [
   'idx_oauth_assets_brand_selected',
   'idx_oauth_audit_brand_created',
   'idx_oauth_ad_account_preferences_brand',
+  'idx_oauth_pending_connections_expiry',
 ];
 
 const REQUIRED_CONSTRAINTS = [
@@ -221,6 +242,8 @@ const REQUIRED_CONSTRAINTS = [
   { table: 'oauth_ad_account_preferences', name: 'oauth_ad_account_preferences_asset_fk' },
   { table: 'oauth_ad_account_preferences', name: 'oauth_ad_account_preferences_tenant_account_unique' },
   { table: 'oauth_ad_account_preferences', name: 'oauth_ad_account_preferences_provider_asset_unique' },
+  { table: 'oauth_pending_connections', name: 'oauth_pending_connections_pkey' },
+  { table: 'oauth_pending_connections', name: 'oauth_pending_connections_ticket_hash_key' },
   { table: 'oauth_ad_account_preferences', name: 'oauth_ad_account_preferences_agency_billing_check' },
  ];
 
@@ -243,6 +266,8 @@ const REQUIRED_DEFINITIONS = [
   { table: 'oauth_audit_events', contains: 'FOREIGN KEY (brand_id) REFERENCES brands(brand_id)' },
   { table: 'oauth_ad_account_preferences', contains: 'FOREIGN KEY (connection_id, brand_id) REFERENCES oauth_connections(id, brand_id)' },
   { table: 'oauth_ad_account_preferences', contains: 'FOREIGN KEY (connection_id, provider_asset_id) REFERENCES oauth_assets(connection_id, provider_asset_id)' },
+  { table: 'oauth_pending_connections', contains: 'FOREIGN KEY (brand_id) REFERENCES brands(brand_id)' },
+  { table: 'oauth_pending_connections', contains: 'FOREIGN KEY (user_id) REFERENCES users(user_id)' },
 ];
 
 async function readSchemaSnapshot(client) {
