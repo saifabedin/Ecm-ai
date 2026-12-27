@@ -8,8 +8,8 @@ const { v4: uuidv4 } = require('uuid');
 const { execSync } = require('child_process');
 
 // Connect existing systems
-const { SceneManager, Scene, SCENE_TYPES } = require('../engines/engine4-video.cjs');
-const { generateSubtitles, createSubtitleFile } = require('../ai/subtitles.cjs');
+const { SceneManager, SCENE_TYPES } = require('../engines/engine4-video.cjs');
+const { createSubtitleFile } = require('../ai/subtitles.cjs');
 
 // ---------- TTS ----------
 
