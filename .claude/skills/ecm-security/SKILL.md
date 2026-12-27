@@ -1,33 +1,42 @@
 # ecm-security
 
-Use for security reviews, auth hardening, prompt injection prevention, input validation, rate limiting on ECM-AI-OS.
+Use for security reviews and changes in the active FixMyLeads / ECM-AI runtime.
 
-## Auth Layer
-- JWT (jsonwebtoken) with HS256 — `JWT_SECRET` from env
-- Middleware chain: `authenticateToken` → `attachBrandId` → `requireSuperAdmin`
-- brand_id extracted from JWT payload or header
-- is_super_admin flag in JWT for admin routes
+## Active authentication and tenancy
 
-## Rate Limiting
-- `express-rate-limit` — 100 requests per minute per IP (global)
-- Higher limits for authenticated routes
-- Razorpay webhook exempted from rate limiter
+- JWT authentication lives in `src/middleware/auth.js`.
+- Tenant resolution and ownership checks live in `src/middleware/brandId.js`.
+- Tenant key is UUID `brand_id`; protected routes must use verified `req.brand_id`.
+- Never treat caller-supplied `X-Brand-ID`, body/query tenant IDs or client IP headers as authorization evidence.
+- The active app entrypoint is `server.js` → `src/app.js`; old backend middleware and API-server files are not the active runtime.
 
-## Security Rules
-- ALWAYS validate brand_id UUID format (v4)
-- ALWAYS verify Razorpay webhook HMAC-SHA256 signature
-- NEVER commit `.env` files with real credentials
-- NEVER expose error details in production responses
-- Input sanitization on all user-controlled strings
-- Prompt injection prevention in AI service inputs
+## Rate limiting
 
-## Audit
-- All state-changing operations logged to `audit_log` table
-- Append-only pattern for compliance
-- Structured error responses `{ success: false, error, stage }`
+- Global and auth limits use Express's proxy-validated `req.ip`.
+- Engine limits use authenticated tenant identity after middleware verification.
+- Do not reintroduce caller-controlled rate-limit buckets.
+- Render trust proxy is explicitly configured for one trusted hop; do not set trust proxy to `true`.
 
-## Gotchas
-- Two auth systems exist: `backend/middleware/` (runtime) and `src/middleware/` (legacy)
-- `.env` files are in .gitignore but backups may accidentally get committed
-- MCP server uses `MCP_API_KEY` bearer token — rotate regularly
-- Rate limiter counts n8n webhook calls — exempt or raise cap for webhooks
+## Meta OAuth
+
+- Access tokens remain encrypted server-side.
+- Never log access tokens, app secrets, authorization codes or raw Graph responses.
+- Safe diagnostics may include provider error code/type, redacted/truncated message and `fbtrace_id`.
+- Meta connection is read-only by default.
+- Campaign write engines require `META_CAMPAIGN_WRITES_ENABLED=true` and workspace-admin role. Keep the default false until Meta grants required permissions.
+
+## Engine callbacks and jobs
+
+- Engine dispatch is tenant-scoped and persists jobs before webhook execution.
+- Callback requests require the configured callback secret.
+- Validate payload size, tenant/job ownership and state transitions.
+- Do not enable the legacy BullMQ worker; it is quarantined pending UUID-brand migration.
+
+## Security rules
+
+- Keep secrets out of Git, frontend bundles, logs, responses and screenshots.
+- Validate input shape and size at API boundaries.
+- Preserve CORS allowlists, Helmet headers, JWT checks and tenant-scoped queries.
+- Return safe error messages; retain detailed diagnostics only in redacted server logs.
+- Add cross-tenant denial tests for every new tenant-owned route.
+- Production changes require explicit user approval; use staging for verification.
