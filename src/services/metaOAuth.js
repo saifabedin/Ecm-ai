@@ -50,7 +50,20 @@ function getMetaConfig(env = process.env) {
     redirectUri: redirect.toString(),
     frontendUrl: frontend.origin,
     encryptionKey: Buffer.from(encryptionKey, 'hex'),
-    secureCookie: production,
+    secureCookie: redirect.protocol === 'https:',
+  };
+}
+
+function getMetaStateCookieOptions(config, maxAge) {
+  const secure = config?.secureCookie === true;
+  return {
+    httpOnly: true,
+    secure,
+    // Meta Login can hand off through a cross-site embedded browser. SameSite=None
+    // plus Secure preserves the one-time state cookie across that hand-off.
+    sameSite: secure ? 'none' : 'lax',
+    path: '/api/integrations/meta/callback',
+    ...(Number.isFinite(maxAge) ? { maxAge } : {}),
   };
 }
 
@@ -309,6 +322,7 @@ module.exports = {
   META_REQUIRED_SCOPES,
   META_ALLOWED_DATE_PRESETS,
   getMetaConfig,
+  getMetaStateCookieOptions,
   createOAuthState,
   hashOAuthState,
   safeStringEqual,
