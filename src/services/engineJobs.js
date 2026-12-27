@@ -5,6 +5,13 @@ const { query } = require('../config/db');
 const { triggerWorkflow, resolveWebhookUrl, WEBHOOK_MAP } = require('../utils/engineWebhook');
 const logger = require('../utils/logger');
 
+const CAMPAIGN_WRITE_ENGINES = new Set([
+  'ads-management',
+  'campaign-creator',
+  'campaign-activate',
+  'optimization-spider',
+]);
+
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function createEngineJobDispatcher({
@@ -15,7 +22,7 @@ function createEngineJobDispatcher({
   getCallbackSecret = () => process.env.ENGINE_CALLBACK_SECRET,
   isCampaignWritesEnabled = () => process.env.META_CAMPAIGN_WRITES_ENABLED === 'true',
 } = {}) {
-  return async function dispatchEngineJob({ slug, brand_id, payload = {}, initiated_by = null } = {}) {
+  return async function dispatchEngineJob({ slug, brand_id, payload = {}, initiated_by = null, actorRole = null } = {}) {
     if (typeof brand_id !== 'string' || !UUID_V4_RE.test(brand_id)) {
       throw new TypeError('A valid UUID v4 brand_id is required to dispatch an engine job');
     }
