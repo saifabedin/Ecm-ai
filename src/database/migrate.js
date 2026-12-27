@@ -14,6 +14,7 @@ const { runMigrationRegistry } = require('../../backend/db/migration-registry.cj
 const { assertExistingColumnTypes, assertExistingConstraintContract } = require('../../backend/db/schema-contract.cjs');
 const { steps: oauthIntegrationSteps } = require('../../backend/db/oauth-migrations.cjs');
 const { steps: hybridAdsSteps } = require('../../backend/db/hybrid-ads-migrations.cjs');
+const { steps: oauthBrowserBindingSteps } = require('../../backend/db/oauth-browser-binding-migrations.cjs');
 
 
 // ─── Migration Steps ──────────────────────────────────────────────────────────
@@ -300,6 +301,7 @@ async function migrate() {
       { family: 'uuid-brand', version: 1, name: 'uuid-brand-baseline', steps },
       { family: 'z-oauth-integrations', version: 1, name: 'tenant-scoped-oauth-integrations', steps: oauthIntegrationSteps },
       { family: 'zz-hybrid-ads', version: 1, name: 'tenant-scoped-hybrid-ad-account-preferences', steps: hybridAdsSteps },
+      { family: 'zzz-oauth-browser-binding', version: 1, name: 'browser-bound-oauth-completion-handoff', steps: oauthBrowserBindingSteps },
     ], (step) => {
       process.stdout.write(`  ⏳  ${step.name} ... `);
     });
