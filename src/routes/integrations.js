@@ -254,15 +254,15 @@ router.get('/meta/callback', async (req, res) => {
     try {
       await client.query('BEGIN');
       await client.query(
-        \`DELETE FROM oauth_pending_connections WHERE expires_at < NOW() OR consumed_at IS NOT NULL\`
+        `DELETE FROM oauth_pending_connections WHERE expires_at < NOW() OR consumed_at IS NOT NULL`
       );
       await client.query(
-        \`INSERT INTO oauth_pending_connections
+        `INSERT INTO oauth_pending_connections
           (ticket_hash, brand_id, user_id, browser_nonce_hash, provider, provider_user_id,
            provider_user_name, access_token_ciphertext, access_token_iv, access_token_tag,
            token_expires_at, granted_scopes, assets, expires_at)
          VALUES ($1, $2, $3, $4, 'meta', $5, $6, $7, $8, $9, $10, $11, $12::jsonb,
-                 NOW() + INTERVAL '10 minutes')\`,
+                 NOW() + INTERVAL '10 minutes')`,
         [
           hashOAuthState(completionTicket), stateRecord.brand_id, stateRecord.user_id,
           stateRecord.browser_nonce_hash, profile.id, profile.name,
@@ -271,8 +271,8 @@ router.get('/meta/callback', async (req, res) => {
         ]
       );
       await client.query(
-        \`INSERT INTO oauth_audit_events (brand_id, user_id, provider, event_type, outcome, metadata)
-         VALUES ($1, $2, 'meta', 'oauth_authorized_pending_browser_confirmation', 'success', $3::jsonb)\`,
+        `INSERT INTO oauth_audit_events (brand_id, user_id, provider, event_type, outcome, metadata)
+         VALUES ($1, $2, 'meta', 'oauth_authorized_pending_browser_confirmation', 'success', $3::jsonb)`,
         [stateRecord.brand_id, stateRecord.user_id, JSON.stringify({ asset_count: normalized.length })]
       );
       await client.query('COMMIT');
@@ -314,8 +314,8 @@ router.post('/meta/start', metaOAuthStartLimiter, requireAdmin, async (req, res,
     await query('DELETE FROM oauth_states WHERE provider = $1 AND expires_at < NOW() - INTERVAL ' + "'1 day'", ['meta']);
     await query('DELETE FROM oauth_pending_connections WHERE expires_at < NOW() OR consumed_at IS NOT NULL');
     await query(
-      \`INSERT INTO oauth_states (state_hash, brand_id, user_id, browser_nonce_hash, provider, expires_at)
-       VALUES ($1, $2, $3, $4, 'meta', NOW() + INTERVAL '10 minutes')\`,
+      `INSERT INTO oauth_states (state_hash, brand_id, user_id, browser_nonce_hash, provider, expires_at)
+       VALUES ($1, $2, $3, $4, 'meta', NOW() + INTERVAL '10 minutes')`,
       [stateHash, req.brand_id, req.user.user_id, browserNonceHash]
     );
     return res.json({ success: true, authorization_url: buildMetaAuthorizationUrl(config, state) });
@@ -335,11 +335,11 @@ router.post('/meta/complete', requireAdmin, async (req, res, next) => {
   try {
     await client.query('BEGIN');
     const pendingResult = await client.query(
-      \`SELECT * FROM oauth_pending_connections
+      `SELECT * FROM oauth_pending_connections
        WHERE ticket_hash = $1 AND brand_id = $2 AND user_id = $3
          AND browser_nonce_hash = $4 AND provider = 'meta'
          AND consumed_at IS NULL AND expires_at > NOW()
-       FOR UPDATE\`,
+       FOR UPDATE`,
       [hashOAuthState(ticket), req.brand_id, req.user.user_id, hashOAuthState(browserNonce)]
     );
     const pending = pendingResult.rows[0];
@@ -364,7 +364,7 @@ router.post('/meta/complete', requireAdmin, async (req, res, next) => {
       [pending.id]
     );
     const saved = await client.query(
-      \`INSERT INTO oauth_connections
+      `INSERT INTO oauth_connections
         (brand_id, provider, provider_user_id, provider_user_name,
          access_token_ciphertext, access_token_iv, access_token_tag,
          token_expires_at, granted_scopes, status, connected_by_user_id, last_verified_at, revoked_at)
@@ -379,7 +379,7 @@ router.post('/meta/complete', requireAdmin, async (req, res, next) => {
          status = 'connected',
          connected_by_user_id = EXCLUDED.connected_by_user_id,
          last_verified_at = NOW(), revoked_at = NULL, updated_at = NOW()
-       RETURNING id\`,
+       RETURNING id`,
       [
         pending.brand_id, pending.provider_user_id, pending.provider_user_name,
         pending.access_token_ciphertext, pending.access_token_iv, pending.access_token_tag,
@@ -389,7 +389,7 @@ router.post('/meta/complete', requireAdmin, async (req, res, next) => {
     const connection = saved.rows[0];
     for (const asset of assets) {
       await client.query(
-        \`INSERT INTO oauth_assets
+        `INSERT INTO oauth_assets
           (connection_id, brand_id, provider_asset_id, asset_type, name, currency,
            timezone_name, provider_status, metadata)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
@@ -397,7 +397,7 @@ router.post('/meta/complete', requireAdmin, async (req, res, next) => {
          DO UPDATE SET name = EXCLUDED.name, asset_type = EXCLUDED.asset_type,
            currency = EXCLUDED.currency, timezone_name = EXCLUDED.timezone_name,
            provider_status = EXCLUDED.provider_status, metadata = EXCLUDED.metadata,
-           updated_at = NOW()\`,
+           updated_at = NOW()`,
         [
           connection.id, pending.brand_id, asset.providerAssetId, asset.assetType,
           asset.name, asset.currency || null, asset.timezoneName || null,
@@ -408,13 +408,13 @@ router.post('/meta/complete', requireAdmin, async (req, res, next) => {
     }
     const assetIds = assets.map(asset => asset.providerAssetId);
     await client.query(
-      \`UPDATE oauth_assets SET selected = FALSE, updated_at = NOW()
-       WHERE connection_id = $1 AND brand_id = $2 AND asset_type = 'ad_account'\`,
+      `UPDATE oauth_assets SET selected = FALSE, updated_at = NOW()
+       WHERE connection_id = $1 AND brand_id = $2 AND asset_type = 'ad_account'`,
       [connection.id, pending.brand_id]
     );
     await client.query(
-      \`INSERT INTO oauth_audit_events (brand_id, user_id, provider, event_type, outcome, metadata)
-       VALUES ($1, $2, 'meta', 'oauth_connected', 'success', $3::jsonb)\`,
+      `INSERT INTO oauth_audit_events (brand_id, user_id, provider, event_type, outcome, metadata)
+       VALUES ($1, $2, 'meta', 'oauth_connected', 'success', $3::jsonb)`,
       [pending.brand_id, pending.user_id, JSON.stringify({ connection_id: connection.id, asset_count: assets.length })]
     );
     await client.query('COMMIT');
