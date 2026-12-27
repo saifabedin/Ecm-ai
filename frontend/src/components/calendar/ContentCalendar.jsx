@@ -86,7 +86,7 @@ export default function ContentCalendar() {
   const [draggedDraft, setDraggedDraft] = useState(null)
   const [detailPost, setDetailPost] = useState(null)
   const [detailDraft, setDetailDraft] = useState(null)
-  const [calendarNotice, setCalendarNotice] = useState('')
+  const [calendarNotice, setCalendarNotice] = useState('Scheduling and publishing are not enabled yet. Saved drafts are available below.')
 
   // Schedule form state
   const [scheduleForm, setScheduleForm] = useState({
