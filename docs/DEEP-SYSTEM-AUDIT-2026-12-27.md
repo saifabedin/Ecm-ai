@@ -123,7 +123,7 @@ Changes added:
 - Migration-registry tests for allowlisted historical checksums and schema-verifier failures.
 - OAuth diagnostic tests, rate-limit spoofing tests, frontend 401 classification tests and campaign-write authorization tests.
 
-Latest verified CI: 189/189 tests passed; backend/frontend lint, syntax, frontend build, high/critical dependency audit gates and staging smoke passed. Both Render staging services are live on commit `b3249a6e1195c51002d33f144f6220eaf59d21d6`.
+Latest verified CI: 193/193 tests passed; backend/frontend lint, syntax, frontend build, high/critical dependency audit gates and staging smoke passed. Both Render staging services are live on commit `bf4ae7710195a13763204a7c5227b84f014cb330`.
 
 ## P0-C frontend/API contract remediation — first batch complete
 
@@ -131,7 +131,9 @@ A route-by-route capability matrix is recorded in `docs/FRONTEND-API-CAPABILITY-
 
 The dashboard now reads only live onboarding and Meta connection status; sample suggestions and fabricated performance claims were removed. Settings now exposes only the server-backed password change action. WhatsApp number and Cal.com URL copy now explicitly says these are saved workspace values, not live integrations. Automated tests verify the route registry and sidebar gating.
 
-The next P0-C stage is implementing the actual API contracts in priority order, beginning with engine job visibility and then content/CRM data models. The gating is a safety measure, not a claim that those modules have been implemented.
+A tenant-scoped read-only `GET /api/engines/jobs?limit=1..50` endpoint is now implemented and mounted. It returns only job ID, engine slug, status and timestamps; stored payloads and raw provider errors are excluded. Dashboard displays the latest eight jobs. An integration test verifies same-tenant visibility, cross-tenant denial and limit validation. This endpoint is deployed to staging.
+
+The next P0-C stage is implementing the actual API contracts in priority order, beginning with content/CRM data models. The gating is a safety measure, not a claim that those modules have been implemented. Latest feature verification: 193 tests pass, and both staging services are live.
 
 ## Remediation roadmap
 
