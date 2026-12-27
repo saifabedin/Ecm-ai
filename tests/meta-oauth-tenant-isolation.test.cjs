@@ -384,6 +384,50 @@ test('agency workspace provisioning is admin-only, tenant-scoped and idempotent'
       [createdBody.workspace.agency_id]
     );
     assert.equal(audit.rows[0].count, 1);
+
+    const workspaceId = createdBody.workspace.agency_id;
+    const ticket = crypto.randomBytes(32).toString('base64url');
+    const nonce = crypto.randomBytes(32).toString('hex');
+    const ticketHash = crypto.createHash('sha256').update(ticket).digest('hex');
+    const nonceHash = crypto.createHash('sha256').update(nonce).digest('hex');
+    await client.query(
+      `INSERT INTO agency_meta_oauth_pending
+       (ticket_hash, agency_id, owner_brand_id, user_id, browser_nonce_hash,
+        provider_user_id, provider_user_name, access_token_ciphertext, access_token_iv,
+        access_token_tag, granted_scopes, assets, expires_at)
+       VALUES ($1, $2, $3, $4, $5, 'agency-meta-user', 'Agency Meta User',
+         $6, $7, $8, ARRAY['ads_read','business_management'], '[]'::jsonb,
+         NOW() + INTERVAL '10 minutes')`,
+      [ticketHash, workspaceId, brandA, userA, nonceHash,
+        Buffer.from('encrypted-token'), crypto.randomBytes(12), crypto.randomBytes(16)]
+    );
+
+    const wrongBrowser = await fetch(base.replace('/workspace', '/complete'), {
+      method: 'POST', headers: headersA,
+      body: JSON.stringify({ ticket, browser_nonce: crypto.randomBytes(32).toString('hex') }),
+    });
+    assert.equal(wrongBrowser.status, 404);
+
+    const completed = await fetch(base.replace('/workspace', '/complete'), {
+      method: 'POST', headers: headersA,
+      body: JSON.stringify({ ticket, browser_nonce: nonce }),
+    });
+    assert.equal(completed.status, 200);
+    const completedBody = await completed.json();
+    assert.equal(completedBody.connected, true);
+    assert.equal(completedBody.connection.provider_user_id, 'agency-meta-user');
+
+    const replay = await fetch(base.replace('/workspace', '/complete'), {
+      method: 'POST', headers: headersA,
+      body: JSON.stringify({ ticket, browser_nonce: nonce }),
+    });
+    assert.equal(replay.status, 404);
+
+    const agencyStatus = await fetch(base.replace('/workspace', '/status'), { headers: headersA });
+    assert.equal(agencyStatus.status, 200);
+    const statusBody = await agencyStatus.json();
+    assert.equal(statusBody.connections.length, 1);
+    assert.equal(statusBody.connections[0].provider_user_id, 'agency-meta-user');
   } finally {
     if (server) await new Promise(resolve => server.close(resolve));
     if (brands.length) {
