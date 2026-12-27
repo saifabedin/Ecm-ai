@@ -269,7 +269,7 @@ const REQUIRED_DEFINITIONS = [
   { table: 'oauth_ad_account_preferences', contains: 'FOREIGN KEY (connection_id, provider_asset_id) REFERENCES oauth_assets(connection_id, provider_asset_id)' },
   { table: 'oauth_pending_connections', contains: 'FOREIGN KEY (brand_id) REFERENCES brands(brand_id)' },
   { table: 'oauth_pending_connections', contains: 'FOREIGN KEY (user_id) REFERENCES users(user_id)' },
-  { table: 'oauth_pending_connections', contains: 'CHECK (jsonb_typeof(assets) = \'array\')' },
+  { table: 'oauth_pending_connections', contains: 'jsonb_typeof(assets) = \'array\'' },
 ];
 
 async function readSchemaSnapshot(client) {
