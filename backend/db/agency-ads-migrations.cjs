@@ -142,13 +142,6 @@ const steps = [
       WHERE status = 'active'`,
   },
   {
-    name: 'prevent multiple pending or active assignments per agency ad account',
-    sql: `DROP INDEX IF EXISTS public.idx_agency_ad_account_one_active_client;
-      CREATE UNIQUE INDEX idx_agency_ad_account_one_active_client
-      ON public.agency_ad_account_assignments(agency_ad_account_id)
-      WHERE status IN ('pending', 'active')`,
-  },
-  {
     name: 'index agency client assignments',
     sql: `CREATE INDEX IF NOT EXISTS idx_agency_assignments_client_status
       ON public.agency_ad_account_assignments(client_brand_id, status)`,
@@ -177,4 +170,14 @@ const steps = [
   },
 ];
 
-module.exports = { steps };
+const forwardSteps = [
+  {
+    name: 'prevent multiple pending or active assignments per agency ad account',
+    sql: `DROP INDEX IF EXISTS public.idx_agency_ad_account_one_active_client;
+      CREATE UNIQUE INDEX idx_agency_ad_account_one_active_client
+      ON public.agency_ad_account_assignments(agency_ad_account_id)
+      WHERE status IN ('pending', 'active')`,
+  },
+];
+
+module.exports = { steps, forwardSteps };
