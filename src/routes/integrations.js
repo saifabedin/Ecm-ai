@@ -25,6 +25,7 @@ const {
   createMetaClient,
   verifyMetaSignedRequest,
   buildFrontendResultUrl,
+  buildFrontendCompletionUrl,
 } = require('../services/metaOAuth');
 
 const router = Router();
@@ -179,8 +180,8 @@ router.post('/meta/data-deletion', async (req, res) => {
   }
 });
 
-// OAuth callback is intentionally public, but is protected by a one-time database state
-// hash bound to the initiating tenant/user. No cross-site browser cookie is required.
+// OAuth callback is public, but the state is bound to the initiating tenant/user and a
+// browser-held nonce. The connection is not persisted until the original browser proves possession.
 router.get('/meta/callback', async (req, res) => {
   let config;
   try { config = getMetaConfig(); } catch { return res.status(503).send('Meta integration is not configured'); }
@@ -203,7 +204,7 @@ router.get('/meta/callback', async (req, res) => {
       `UPDATE oauth_states SET consumed_at = NOW()
        WHERE state_hash = $1 AND provider = 'meta'
          AND consumed_at IS NULL AND expires_at > NOW()
-       RETURNING brand_id, user_id`,
+       RETURNING brand_id, user_id, browser_nonce_hash`,
       [hashOAuthState(state)]
     );
     stateRecord = consumed.rows[0];
@@ -211,7 +212,7 @@ router.get('/meta/callback', async (req, res) => {
     return redirectFrontend(res, config, 'error', 'temporarily_unavailable');
   }
 
-  if (!stateRecord) {
+  if (!stateRecord || !/^[a-f0-9]{64}$/i.test(stateRecord.browser_nonce_hash || '')) {
     return redirectFrontend(res, config, 'error', 'expired_or_used_state');
   }
 
@@ -242,69 +243,32 @@ router.get('/meta/callback', async (req, res) => {
     const expiresAt = tokenInfo.expiresAt ||
       (Number(longToken.expires_in) > 0 ? new Date(Date.now() + Number(longToken.expires_in) * 1000) : null);
 
+    const completionTicket = crypto.randomBytes(32).toString('base64url');
+    const normalized = [...accounts.map(normalizeMetaAccount), ...pageAssets];
     const client = await pool.connect();
-    let connection;
     try {
       await client.query('BEGIN');
-      const saved = await client.query(
-        `INSERT INTO oauth_connections
-          (brand_id, provider, provider_user_id, provider_user_name,
-           access_token_ciphertext, access_token_iv, access_token_tag,
-           token_expires_at, granted_scopes, status, connected_by_user_id, last_verified_at, revoked_at)
-         VALUES ($1, 'meta', $2, $3, $4, $5, $6, $7, $8, 'connected', $9, NOW(), NULL)
-         ON CONFLICT (brand_id, provider, provider_user_id)
-         DO UPDATE SET provider_user_name = EXCLUDED.provider_user_name,
-           access_token_ciphertext = EXCLUDED.access_token_ciphertext,
-           access_token_iv = EXCLUDED.access_token_iv,
-           access_token_tag = EXCLUDED.access_token_tag,
-           token_expires_at = EXCLUDED.token_expires_at,
-           granted_scopes = EXCLUDED.granted_scopes,
-           status = 'connected',
-           connected_by_user_id = EXCLUDED.connected_by_user_id,
-           last_verified_at = NOW(), revoked_at = NULL, updated_at = NOW()
-         RETURNING id`,
+      await client.query(
+        \`DELETE FROM oauth_pending_connections WHERE expires_at < NOW() OR consumed_at IS NOT NULL\`
+      );
+      await client.query(
+        \`INSERT INTO oauth_pending_connections
+          (ticket_hash, brand_id, user_id, browser_nonce_hash, provider, provider_user_id,
+           provider_user_name, access_token_ciphertext, access_token_iv, access_token_tag,
+           token_expires_at, granted_scopes, assets, expires_at)
+         VALUES ($1, $2, $3, $4, 'meta', $5, $6, $7, $8, $9, $10, $11, $12::jsonb,
+                 NOW() + INTERVAL '10 minutes')\`,
         [
-          stateRecord.brand_id, profile.id, profile.name,
-          encrypted.ciphertext, encrypted.iv, encrypted.tag,
-          expiresAt, tokenInfo.scopes, stateRecord.user_id,
+          hashOAuthState(completionTicket), stateRecord.brand_id, stateRecord.user_id,
+          stateRecord.browser_nonce_hash, profile.id, profile.name,
+          encrypted.ciphertext, encrypted.iv, encrypted.tag, expiresAt,
+          tokenInfo.scopes, JSON.stringify(normalized),
         ]
       );
-      connection = saved.rows[0];
-      const normalized = [...accounts.map(normalizeMetaAccount), ...pageAssets];
-      for (const account of normalized) {
-        await client.query(
-          `INSERT INTO oauth_assets
-            (connection_id, brand_id, provider_asset_id, asset_type, name, currency,
-             timezone_name, provider_status, metadata)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
-           ON CONFLICT (connection_id, provider_asset_id)
-           DO UPDATE SET name = EXCLUDED.name, currency = EXCLUDED.currency,
-             timezone_name = EXCLUDED.timezone_name, provider_status = EXCLUDED.provider_status,
-             metadata = EXCLUDED.metadata, updated_at = NOW()`,
-          [
-            connection.id, stateRecord.brand_id, account.providerAssetId, account.assetType,
-            account.name, account.currency, account.timezoneName, account.providerStatus,
-            JSON.stringify(account.metadata),
-          ]
-        );
-      }
-      if (normalized.length) {
-        await client.query(
-          `UPDATE oauth_assets SET selected = FALSE, updated_at = NOW()
-           WHERE connection_id = $1 AND brand_id = $2
-             AND provider_asset_id <> ALL($3::text[])`,
-          [connection.id, stateRecord.brand_id, normalized.map(account => account.providerAssetId)]
-        );
-      } else {
-        await client.query(
-          'UPDATE oauth_assets SET selected = FALSE, updated_at = NOW() WHERE connection_id = $1 AND brand_id = $2',
-          [connection.id, stateRecord.brand_id]
-        );
-      }
       await client.query(
-        `INSERT INTO oauth_audit_events (brand_id, user_id, provider, event_type, outcome, metadata)
-         VALUES ($1, $2, 'meta', 'oauth_connected', 'success', $3::jsonb)`,
-        [stateRecord.brand_id, stateRecord.user_id, JSON.stringify({ connection_id: connection.id, asset_count: normalized.length })]
+        \`INSERT INTO oauth_audit_events (brand_id, user_id, provider, event_type, outcome, metadata)
+         VALUES ($1, $2, 'meta', 'oauth_authorized_pending_browser_confirmation', 'success', $3::jsonb)\`,
+        [stateRecord.brand_id, stateRecord.user_id, JSON.stringify({ asset_count: normalized.length })]
       );
       await client.query('COMMIT');
     } catch (error) {
@@ -314,7 +278,7 @@ router.get('/meta/callback', async (req, res) => {
       client.release();
     }
 
-    return redirectFrontend(res, config, 'connected');
+    return res.redirect(303, buildFrontendCompletionUrl(config, completionTicket));
   } catch (error) {
     await recordAudit(stateRecord.brand_id, stateRecord.user_id, 'oauth_callback', 'failure', {
       code: error.code || 'META_OAUTH_FAILED',
@@ -334,17 +298,127 @@ router.post('/meta/start', metaOAuthStartLimiter, requireAdmin, async (req, res,
   }
   if (!config.enabled) return next(createError('META_OAUTH_DISABLED', 'Meta OAuth is currently disabled', 503));
 
+  const browserNonce = req.body?.browser_nonce;
+  if (typeof browserNonce !== 'string' || !/^[a-f0-9]{64}$/i.test(browserNonce)) {
+    return next(createError('VALIDATION_ERROR', 'A valid browser-bound OAuth nonce is required', 400));
+  }
+
   try {
     const { state, stateHash } = createOAuthState();
-    await query('DELETE FROM oauth_states WHERE provider = $1 AND expires_at < NOW() - INTERVAL \'1 day\'', ['meta']);
+    const browserNonceHash = hashOAuthState(browserNonce);
+    await query('DELETE FROM oauth_states WHERE provider = $1 AND expires_at < NOW() - INTERVAL ' + "'1 day'", ['meta']);
+    await query('DELETE FROM oauth_pending_connections WHERE expires_at < NOW() OR consumed_at IS NOT NULL');
     await query(
-      `INSERT INTO oauth_states (state_hash, brand_id, user_id, provider, expires_at)
-       VALUES ($1, $2, $3, 'meta', NOW() + INTERVAL '10 minutes')`,
-      [stateHash, req.brand_id, req.user.user_id]
+      \`INSERT INTO oauth_states (state_hash, brand_id, user_id, browser_nonce_hash, provider, expires_at)
+       VALUES ($1, $2, $3, $4, 'meta', NOW() + INTERVAL '10 minutes')\`,
+      [stateHash, req.brand_id, req.user.user_id, browserNonceHash]
     );
     return res.json({ success: true, authorization_url: buildMetaAuthorizationUrl(config, state) });
   } catch {
     return next(createError('META_OAUTH_START_FAILED', 'Meta authorization could not be started', 500));
+  }
+});
+
+router.post('/meta/complete', requireAdmin, async (req, res, next) => {
+  const { ticket, browser_nonce: browserNonce } = req.body || {};
+  if (typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{40,128}$/.test(ticket) ||
+      typeof browserNonce !== 'string' || !/^[a-f0-9]{64}$/i.test(browserNonce)) {
+    return next(createError('VALIDATION_ERROR', 'A valid one-time completion ticket and browser nonce are required', 400));
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const pendingResult = await client.query(
+      \`SELECT * FROM oauth_pending_connections
+       WHERE ticket_hash = $1 AND brand_id = $2 AND user_id = $3
+         AND browser_nonce_hash = $4 AND provider = 'meta'
+         AND consumed_at IS NULL AND expires_at > NOW()
+       FOR UPDATE\`,
+      [hashOAuthState(ticket), req.brand_id, req.user.user_id, hashOAuthState(browserNonce)]
+    );
+    const pending = pendingResult.rows[0];
+    if (!pending) {
+      await client.query('ROLLBACK');
+      return next(createError('META_COMPLETION_NOT_FOUND',
+        'This Meta authorization cannot be completed in this browser session. Start a fresh connection.', 404));
+    }
+
+    const assets = Array.isArray(pending.assets) ? pending.assets : [];
+    if (assets.length > 600 || assets.some(asset =>
+      !asset || typeof asset.providerAssetId !== 'string' ||
+      !['ad_account', 'page', 'instagram_account'].includes(asset.assetType) ||
+      typeof asset.name !== 'string'
+    )) {
+      await client.query('ROLLBACK');
+      return next(createError('META_PENDING_ASSETS_INVALID', 'Meta returned an invalid asset list. Reconnect and try again.', 422));
+    }
+
+    await client.query(
+      'UPDATE oauth_pending_connections SET consumed_at = NOW() WHERE id = $1 AND consumed_at IS NULL',
+      [pending.id]
+    );
+    const saved = await client.query(
+      \`INSERT INTO oauth_connections
+        (brand_id, provider, provider_user_id, provider_user_name,
+         access_token_ciphertext, access_token_iv, access_token_tag,
+         token_expires_at, granted_scopes, status, connected_by_user_id, last_verified_at, revoked_at)
+       VALUES ($1, 'meta', $2, $3, $4, $5, $6, $7, $8, 'connected', $9, NOW(), NULL)
+       ON CONFLICT (brand_id, provider, provider_user_id)
+       DO UPDATE SET provider_user_name = EXCLUDED.provider_user_name,
+         access_token_ciphertext = EXCLUDED.access_token_ciphertext,
+         access_token_iv = EXCLUDED.access_token_iv,
+         access_token_tag = EXCLUDED.access_token_tag,
+         token_expires_at = EXCLUDED.token_expires_at,
+         granted_scopes = EXCLUDED.granted_scopes,
+         status = 'connected',
+         connected_by_user_id = EXCLUDED.connected_by_user_id,
+         last_verified_at = NOW(), revoked_at = NULL, updated_at = NOW()
+       RETURNING id\`,
+      [
+        pending.brand_id, pending.provider_user_id, pending.provider_user_name,
+        pending.access_token_ciphertext, pending.access_token_iv, pending.access_token_tag,
+        pending.token_expires_at, pending.granted_scopes, pending.user_id,
+      ]
+    );
+    const connection = saved.rows[0];
+    for (const asset of assets) {
+      await client.query(
+        \`INSERT INTO oauth_assets
+          (connection_id, brand_id, provider_asset_id, asset_type, name, currency,
+           timezone_name, provider_status, metadata)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
+         ON CONFLICT (connection_id, provider_asset_id)
+         DO UPDATE SET name = EXCLUDED.name, asset_type = EXCLUDED.asset_type,
+           currency = EXCLUDED.currency, timezone_name = EXCLUDED.timezone_name,
+           provider_status = EXCLUDED.provider_status, metadata = EXCLUDED.metadata,
+           updated_at = NOW()\`,
+        [
+          connection.id, pending.brand_id, asset.providerAssetId, asset.assetType,
+          asset.name, asset.currency || null, asset.timezoneName || null,
+          Number.isInteger(asset.providerStatus) ? asset.providerStatus : null,
+          JSON.stringify(asset.metadata || {}),
+        ]
+      );
+    }
+    const assetIds = assets.map(asset => asset.providerAssetId);
+    await client.query(
+      \`UPDATE oauth_assets SET selected = FALSE, updated_at = NOW()
+       WHERE connection_id = $1 AND brand_id = $2 AND asset_type = 'ad_account'\`,
+      [connection.id, pending.brand_id]
+    );
+    await client.query(
+      \`INSERT INTO oauth_audit_events (brand_id, user_id, provider, event_type, outcome, metadata)
+       VALUES ($1, $2, 'meta', 'oauth_connected', 'success', $3::jsonb)\`,
+      [pending.brand_id, pending.user_id, JSON.stringify({ connection_id: connection.id, asset_count: assets.length })]
+    );
+    await client.query('COMMIT');
+    return res.json({ success: true, connected: true, asset_count: assetIds.length });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    return next(createError('META_CONNECTION_FINALIZE_FAILED', 'Meta connection could not be finalized. Please reconnect.', 500));
+  } finally {
+    client.release();
   }
 });
 
