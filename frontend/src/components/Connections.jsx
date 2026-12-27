@@ -38,29 +38,23 @@ export default function Connections() {
 
   async function loadAgencyStatus() {
     setAgencyLoading(true)
-    try {
-      const [workspace, status, assignments, clients, clientRequests] = await Promise.all([
-        apiFetch('/api/integrations/meta/agency/workspace'),
-        apiFetch('/api/integrations/meta/agency/status'),
-        apiFetch('/api/integrations/meta/agency/assignments'),
-        apiFetch('/api/integrations/meta/agency/clients'),
-        apiFetch('/api/integrations/meta/agency/client-assignments'),
-      ])
-      setAgencyWorkspace(workspace.workspace || null)
-      setAgencyConnections(status.connections || [])
-      setAgencyAssignments(assignments.assignments || [])
-      setAgencyClients(clients.clients || [])
-      setClientAgencyRequests(clientRequests.assignments || [])
-    } catch (error) {
-      // A missing agency schema is surfaced as a useful setup message; customer
-      // Meta connections continue to load independently.
-      setAgencyConnections([])
-      setAgencyAssignments([])
-      setAgencyClients([])
-      setNotice(error.message || 'Agency workspace details could not be loaded.')
-    } finally {
-      setAgencyLoading(false)
+    const [workspace, status, assignments, clients, clientRequests] = await Promise.allSettled([
+      apiFetch('/api/integrations/meta/agency/workspace'),
+      apiFetch('/api/integrations/meta/agency/status'),
+      apiFetch('/api/integrations/meta/agency/assignments'),
+      apiFetch('/api/integrations/meta/agency/clients'),
+      apiFetch('/api/integrations/meta/agency/client-assignments'),
+    ])
+    if (workspace.status === 'fulfilled') setAgencyWorkspace(workspace.value.workspace || null)
+    if (status.status === 'fulfilled') setAgencyConnections(status.value.connections || [])
+    if (assignments.status === 'fulfilled') setAgencyAssignments(assignments.value.assignments || [])
+    if (clients.status === 'fulfilled') setAgencyClients(clients.value.clients || [])
+    if (clientRequests.status === 'fulfilled') setClientAgencyRequests(clientRequests.value.assignments || [])
+    const adminFailure = [workspace, status, assignments, clients].some(result => result.status === 'rejected')
+    if (adminFailure && clientRequests.status === 'rejected') {
+      setNotice('Agency workspace controls are available to admins. Client access requests could not be loaded.')
     }
+    setAgencyLoading(false)
   }
 
   async function createAgencyWorkspace() {
