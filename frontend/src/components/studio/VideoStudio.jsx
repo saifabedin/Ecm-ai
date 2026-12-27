@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react'
-import { apiFetch } from '../../utils/api.js'
+import React, { useState } from 'react'
+import { startEngineJob, waitForEngineJob } from '../../utils/engineJobs.js'
 import { Video, Wand2, RefreshCw, AlertCircle, Download, Sparkles, Play } from 'lucide-react'
 
 const SCENE_TYPES = ['story', 'testimonial', 'product', 'explainer', 'ad']
@@ -9,57 +9,36 @@ export default function VideoStudio() {
   const [script, setScript] = useState('')
   const [sceneType, setSceneType] = useState('story')
   const [duration, setDuration] = useState(30)
-  const [brandName, setBrandName] = useState('FixMyLeads')
+  const [brandName, setBrandName] = useState('')
   const [generating, setGenerating] = useState(false)
   const [result, setResult] = useState(null)
   const [error, setError] = useState(null)
   const [jobId, setJobId] = useState(null)
-  const pollIntervalRef = useRef(null)
-
-  useEffect(() => () => { if (pollIntervalRef.current) clearInterval(pollIntervalRef.current) }, [])
 
   const handleGenerate = async () => {
-    if (!script.trim()) return
+    if (!script.trim() || generating) return
     setGenerating(true)
     setError(null)
     setResult(null)
+    setJobId(null)
     try {
-      const data = await apiFetch('/api/orchestrator', {
-        method: 'POST',
-        body: JSON.stringify({
-          jobType: 'video',
-          script,
-          sceneType,
-          duration,
-          brandName,
-        }),
+      const queued = await startEngineJob('video-generation', {
+        script,
+        sceneType,
+        duration,
+        brandName,
       })
-      setJobId(data.jobId)
-      pollJob(data.jobId)
+      setJobId(queued.job_id)
+      const completed = await waitForEngineJob('video-generation', queued.job_id, {
+        maxAttempts: 60,
+        intervalMs: 5000,
+      })
+      setResult(completed)
     } catch (e) {
-      setError(e.message)
+      setError(e.message || 'Video generation failed.')
+    } finally {
       setGenerating(false)
     }
-  }
-
-  const pollJob = (id) => {
-    let attempts = 0
-    pollIntervalRef.current = setInterval(async () => {
-      attempts++
-      try {
-        const data = await apiFetch(`/api/jobs/${id}`)
-        if (data.state === 'completed' || data.state === 'failed' || attempts > 60) {
-          setResult(data)
-          setGenerating(false)
-          clearInterval(pollIntervalRef.current)
-        }
-      } catch {
-        if (attempts > 60) {
-          setGenerating(false)
-          clearInterval(pollIntervalRef.current)
-        }
-      }
-    }, 5000)
   }
 
   const videoUrl = result?.result?.videoUrl || result?.result?.video_url || result?.result?.outputPath
