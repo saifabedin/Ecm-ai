@@ -349,7 +349,7 @@ router.get('/meta/agency/workspace', requireAdmin, async (req, res, next) => {
 
 router.post('/meta/agency/workspace', requireAdmin, async (req, res, next) => {
   const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
-  if (!name || name.length > 120 || /[<>\\u0000-\\u001f]/.test(name)) {
+  if (!name || name.length > 120 || /[<>\u0000-\u001f]/.test(name)) {
     return next(createError('VALIDATION_ERROR', 'Agency name must be 1–120 safe characters', 400));
   }
   const client = await pool.connect();
