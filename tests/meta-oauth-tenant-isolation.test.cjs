@@ -161,6 +161,36 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
     });
     assert.equal(sharedAdAccountRejected.status, 409);
 
+    const releaseTenantAAccount = await fetch(base + '/meta/assets', {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${tokenA}`,
+        'x-brand-id': brandA,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ connection_id: connectionA, asset_ids: [], account_preferences: [] }),
+    });
+    assert.equal(releaseTenantAAccount.status, 200);
+
+    const assignReleasedAccountToTenantB = await fetch(base + '/meta/assets', {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${tokenB}`,
+        'x-brand-id': brandB,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        connection_id: connectionB,
+        asset_ids: ['act_10001'],
+        account_preferences: [{
+          provider_asset_id: 'act_10001',
+          management_mode: 'agency_managed',
+          billing_owner: 'customer',
+        }],
+      }),
+    });
+    assert.equal(assignReleasedAccountToTenantB.status, 200);
+
     const mismatch = await fetch(base + '/meta/status', {
       headers: { authorization: `Bearer ${tokenA}`, 'x-brand-id': brandB },
     });
