@@ -86,6 +86,8 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
     assert.equal(bodyA.connections[0].provider_user_name, 'Tenant A Meta');
     assert.equal(bodyA.connections[0].assets.length, 1);
     assert.equal(bodyA.connections[0].assets[0].provider_asset_id, 'act_10001');
+    assert.equal(bodyA.agency_billing_available, false);
+    assert.equal(bodyA.agency_owned_account_count, 0);
     assert.equal(JSON.stringify(bodyA).includes('ciphertext-test-only'), false);
     assert.equal(JSON.stringify(bodyA).includes('access_token'), false);
 
