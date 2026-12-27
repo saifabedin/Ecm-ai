@@ -21,7 +21,6 @@ export default function Connections() {
   const [metaConnecting, setMetaConnecting] = useState(false)
   const [metaState, setMetaState] = useState({ enabled: false, agencyBillingAvailable: false, connections: [] })
   const [selectedAssets, setSelectedAssets] = useState({})
-  const [accountPreferences, setAccountPreferences] = useState({})
   const [metaStatusError, setMetaStatusError] = useState(false)
   const [savingAssets, setSavingAssets] = useState('')
   const [notice, setNotice] = useState('')
@@ -160,22 +159,14 @@ export default function Connections() {
     try {
       const result = await apiFetch('/api/integrations/meta/status')
       setMetaStatusError(false)
-      setMetaState({ enabled: Boolean(result.enabled), agencyBillingAvailable: Boolean(result.agency_billing_available), connections: result.connections || [] })
+      setMetaState({ enabled: Boolean(result.enabled), connections: result.connections || [] })
       const selections = {}
-      const preferences = {}
       for (const connection of result.connections || []) {
         selections[connection.id] = (connection.assets || [])
           .filter(asset => asset.asset_type === 'ad_account' && asset.selected)
           .map(asset => asset.provider_asset_id)
-        for (const asset of connection.assets || []) {
-          if (asset.asset_type === 'ad_account') preferences[asset.provider_asset_id] = {
-            management_mode: asset.management_mode || 'customer_managed',
-            billing_owner: asset.billing_owner || 'customer',
-          }
-        }
       }
       setSelectedAssets(selections)
-      setAccountPreferences(preferences)
     } catch (error) {
       setMetaStatusError(true)
       setNotice('Could not reach the Meta connection service. Please retry in a moment.')
@@ -197,22 +188,14 @@ export default function Connections() {
       }
       if (meta.status === 'fulfilled') {
         setMetaStatusError(false)
-        setMetaState({ enabled: Boolean(meta.value.enabled), agencyBillingAvailable: Boolean(meta.value.agency_billing_available), connections: meta.value.connections || [] })
+        setMetaState({ enabled: Boolean(meta.value.enabled), connections: meta.value.connections || [] })
         const selections = {}
-        const preferences = {}
         for (const connection of meta.value.connections || []) {
           selections[connection.id] = (connection.assets || [])
             .filter(asset => asset.asset_type === 'ad_account' && asset.selected)
             .map(asset => asset.provider_asset_id)
-          for (const asset of connection.assets || []) {
-            if (asset.asset_type === 'ad_account') preferences[asset.provider_asset_id] = {
-              management_mode: asset.management_mode || 'customer_managed',
-              billing_owner: asset.billing_owner || 'customer',
-            }
-          }
         }
         setSelectedAssets(selections)
-        setAccountPreferences(preferences)
       } else {
         setMetaStatusError(true)
         setNotice('Could not reach the Meta connection service. Please retry in a moment.')
@@ -320,14 +303,6 @@ export default function Connections() {
     })
   }
 
-  function updateAccountPreference(assetId, field, value) {
-    setAccountPreferences(current => {
-      const previous = { management_mode: 'customer_managed', billing_owner: 'customer', ...current[assetId] }
-      const updated = { ...previous, [field]: value }
-      if (field === 'management_mode' && value !== 'agency_managed') updated.billing_owner = 'customer'
-      return { ...current, [assetId]: updated }
-    })
-  }
 
   async function saveAssetSelection(connection) {
     setSavingAssets(connection.id)
@@ -339,8 +314,8 @@ export default function Connections() {
           asset_ids: selectedAssets[connection.id] || [],
           account_preferences: (selectedAssets[connection.id] || []).map(provider_asset_id => ({
             provider_asset_id,
-            management_mode: accountPreferences[provider_asset_id]?.management_mode || 'customer_managed',
-            billing_owner: accountPreferences[provider_asset_id]?.billing_owner || 'customer',
+            management_mode: 'customer_managed',
+            billing_owner: 'customer',
           })),
         }),
       })
@@ -456,22 +431,10 @@ export default function Connections() {
                         {asset.selected && <span className="text-xs text-green-700 dark:text-green-300">Selected</span>}
                       </label>
                       {(selectedAssets[connection.id] || []).includes(asset.provider_asset_id) && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
-                          <label className="text-xs text-gray-600 dark:text-gray-300">
-                            Management
-                            <select className="mt-1 w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 p-2" value={accountPreferences[asset.provider_asset_id]?.management_mode || 'customer_managed'} onChange={event => updateAccountPreference(asset.provider_asset_id, 'management_mode', event.target.value)}>
-                              <option value="customer_managed">Customer manages</option>
-                              <option value="agency_managed">Agency manages</option>
-                            </select>
-                          </label>
-                          <label className="text-xs text-gray-600 dark:text-gray-300">
-                            Who pays Meta?
-                            <select className="mt-1 w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 p-2" value={accountPreferences[asset.provider_asset_id]?.billing_owner || 'customer'} onChange={event => updateAccountPreference(asset.provider_asset_id, 'billing_owner', event.target.value)}>
-                              <option value="customer">Customer pays Meta</option>
-                              {metaState.agencyBillingAvailable && <option value="agency" disabled={accountPreferences[asset.provider_asset_id]?.management_mode !== 'agency_managed'}>Agency pays Meta (verified agency-owned account only)</option>}
-                            </select>
-                          </label>
-                        </div>
+                        <p className="mt-2 rounded-md bg-slate-50 dark:bg-gray-700 px-3 py-2 text-xs text-gray-600 dark:text-gray-300">
+                          Customer-owned account · Customer manages the account and pays Meta directly.
+                          For agency-managed service, use the separate Agency workspace connection and client approval flow below.
+                        </p>
                       )}
                     </div>
                   ))}
