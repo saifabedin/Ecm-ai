@@ -4,24 +4,27 @@ import { apiFetch } from '../utils/api.js';
 import { Link2, ShieldCheck, AlertCircle, Settings, CheckCircle2, RefreshCw } from 'lucide-react';
 
 export default function Dashboard() {
-  const [state, setState] = useState({ loading: true, error: '', onboarding: null, meta: null });
+  const [state, setState] = useState({ loading: true, error: '', onboarding: null, meta: null, jobs: [] });
 
   async function loadWorkspace() {
     setState(current => ({ ...current, loading: true, error: '' }));
     const [onboarding, meta] = await Promise.allSettled([
       apiFetch('/api/onboarding/status'),
       apiFetch('/api/integrations/meta/status'),
+      apiFetch('/api/engines/jobs?limit=8'),
     ]);
 
     const errors = [];
     if (onboarding.status === 'rejected') errors.push('Workspace settings could not be loaded.');
     if (meta.status === 'rejected') errors.push('Meta connection status could not be loaded.');
+    if (jobs.status === 'rejected') errors.push('Recent engine activity could not be loaded.');
 
     setState({
       loading: false,
       error: errors.join(' '),
       onboarding: onboarding.status === 'fulfilled' ? onboarding.value : null,
       meta: meta.status === 'fulfilled' ? meta.value : null,
+      jobs: jobs.status === 'fulfilled' ? (jobs.value.jobs || []) : [],
     });
   }
 
@@ -82,6 +85,29 @@ export default function Dashboard() {
           ) : <p className="mt-6 text-sm text-gray-500">Workspace setup unavailable.</p>}
           <Link to="/settings" className="mt-6 inline-flex items-center gap-2 rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/5"><Settings size={16}/> Account security</Link>
         </article>
+      </section>
+
+      <section className="rounded-2xl border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-white/[0.03]">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h2 className="font-bold text-gray-900 dark:text-white">Recent engine activity</h2>
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Read-only job history for this workspace. Payloads and provider errors are not exposed here.</p>
+          </div>
+          <span className="text-xs text-gray-500 dark:text-gray-400">Latest 8</span>
+        </div>
+        {state.loading ? <p className="mt-5 text-sm text-gray-500">Loading activity…</p> : state.jobs.length ? (
+          <div className="mt-5 divide-y divide-gray-100 dark:divide-gray-800">
+            {state.jobs.map(job => (
+              <div key={job.job_id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                <div>
+                  <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">{job.engine_slug}</p>
+                  <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{job.created_at ? new Date(job.created_at).toLocaleString() : 'Time unavailable'}</p>
+                </div>
+                <span className={`rounded-full px-3 py-1 text-xs font-semibold ${job.status === 'done' ? 'bg-green-50 text-green-700 dark:bg-green-500/10 dark:text-green-300' : job.status === 'failed' ? 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300' : 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300'}`}>{job.status}</span>
+              </div>
+            ))}
+          </div>
+        ) : <p className="mt-5 text-sm text-gray-500 dark:text-gray-400">No engine jobs have been recorded for this workspace yet.</p>}
       </section>
 
       <section className="rounded-2xl border border-gray-200 bg-gray-50 p-6 dark:border-gray-800 dark:bg-white/[0.02]">
