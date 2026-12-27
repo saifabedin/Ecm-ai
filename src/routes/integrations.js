@@ -568,8 +568,18 @@ router.get('/meta/agency/status', requireAdmin, async (req, res, next) => {
     const result = await query(
       `SELECT c.id, c.provider_user_id, c.provider_user_name, c.status,
               c.granted_scopes, c.connected_at, c.token_expires_at, c.last_verified_at,
+              COALESCE((
+                SELECT jsonb_agg(jsonb_build_object(
+                  'id', a.id, 'provider_asset_id', a.provider_asset_id, 'business_id', a.business_id,
+                  'name', a.name, 'currency', a.currency, 'timezone_name', a.timezone_name,
+                  'provider_status', a.provider_status, 'ownership_verified', (a.ownership_verified_at IS NOT NULL)
+                ) ORDER BY a.name)
+                FROM agency_meta_ad_accounts a
+                WHERE a.agency_id = c.agency_id AND a.connection_id = c.id
+              ), '[]'::jsonb) AS ad_accounts,
               (SELECT COUNT(*)::int FROM agency_meta_ad_accounts a
-               WHERE a.agency_id = c.agency_id AND a.connection_id = c.id) AS verified_ad_accounts
+               WHERE a.agency_id = c.agency_id AND a.connection_id = c.id
+                 AND a.ownership_verified_at IS NOT NULL) AS verified_ad_accounts
        FROM agency_meta_connections c
        INNER JOIN agency_workspaces w ON w.agency_id = c.agency_id
        WHERE w.owner_brand_id = $1 AND c.status IN ('connected', 'reauthorization_required')
@@ -730,6 +740,21 @@ router.post('/meta/agency/complete', requireAdmin, async (req, res, next) => {
     return next(createError('AGENCY_META_COMPLETION_FAILED', 'Agency Meta connection could not be saved', 500));
   } finally {
     client.release();
+  }
+});
+
+router.get('/meta/agency/clients', requireAdmin, async (req, res, next) => {
+  try {
+    const result = await query(
+      `SELECT brand_id, COALESCE(NULLIF(business_name, ''), name) AS name
+       FROM brands WHERE brand_id <> $1
+       ORDER BY COALESCE(NULLIF(business_name, ''), name) ASC
+       LIMIT 500`,
+      [req.brand_id]
+    );
+    return res.json({ success: true, clients: result.rows });
+  } catch (error) {
+    return next(createError('AGENCY_CLIENTS_LOAD_FAILED', 'Client workspaces could not be loaded', 500));
   }
 });
 
