@@ -1,5 +1,4 @@
-const rateLimit = require('express-rate-limit');
-const { isIP } = require('node:net');
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 
 const windowMs = parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000', 10); // 15 min
 const max = parseInt(process.env.RATE_LIMIT_MAX || '100', 10);
@@ -8,17 +7,12 @@ const shouldSkipGlobalRateLimit = (req) => (
   req.path === '/health' || req.path === '/api/internal/engine-callback'
 );
 
-// Render proxies inbound traffic; prefer Cloudflare's validated client IP header.
-const getClientIp = (req) => {
-  const cloudflareIp = req.headers?.['cf-connecting-ip'];
-  if (typeof cloudflareIp === 'string' && isIP(cloudflareIp.trim())) {
-    return cloudflareIp.trim();
-  }
-  return req.ip || req.socket?.remoteAddress || 'unknown';
-};
-
-const getGlobalRateLimitKey = (req) => req.headers?.['x-brand-id'] || getClientIp(req);
-const getEngineRateLimitKey = (req) => req.brand_id || getClientIp(req);
+// app.set('trust proxy', 1) is configured for Render. Use Express's
+// proxy-validated req.ip; never trust caller-supplied CF-Connecting-IP or
+// X-Brand-ID headers as an unauthenticated rate-limit identity.
+const getClientIp = (req) => req.ip || req.socket?.remoteAddress || 'unknown';
+const getGlobalRateLimitKey = (req) => ipKeyGenerator(getClientIp(req));
+const getEngineRateLimitKey = (req) => req.brand_id || ipKeyGenerator(getClientIp(req));
 
 const globalRateLimiter = rateLimit({
   // Platform health probes and authenticated internal callbacks have dedicated handling.
