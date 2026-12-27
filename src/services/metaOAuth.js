@@ -353,6 +353,15 @@ function normalizeMetaAccount(account) {
   };
 }
 
+function buildFrontendCompletionUrl(config, ticket) {
+  if (typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{40,128}$/.test(ticket)) {
+    throw new Error('Invalid OAuth completion ticket');
+  }
+  const url = new URL(config.frontendUrl);
+  url.hash = '/connections?' + new URLSearchParams({ meta: 'complete', ticket }).toString();
+  return url.toString();
+}
+
 function buildFrontendResultUrl(config, status, reason) {
   const url = new URL(config.frontendUrl);
   const params = new URLSearchParams({ meta: status });
@@ -386,4 +395,5 @@ module.exports = {
   getMetaPageAssets,
   normalizeMetaAccount,
   buildFrontendResultUrl,
+  buildFrontendCompletionUrl,
 };
