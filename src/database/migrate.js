@@ -16,6 +16,7 @@ const { steps: oauthIntegrationSteps } = require('../../backend/db/oauth-migrati
 const { steps: hybridAdsSteps } = require('../../backend/db/hybrid-ads-migrations.cjs');
 const { steps: oauthBrowserBindingSteps } = require('../../backend/db/oauth-browser-binding-migrations.cjs');
 const { steps: contentWorkflowSteps } = require('../../backend/db/content-workflow-migrations.cjs');
+const { steps: agencyAdsSteps } = require('../../backend/db/agency-ads-migrations.cjs');
 
 
 // ─── Migration Steps ──────────────────────────────────────────────────────────
@@ -337,6 +338,7 @@ async function migrate() {
       { family: 'zz-hybrid-ads', version: 1, name: 'tenant-scoped-hybrid-ad-account-preferences', steps: hybridAdsSteps },
       { family: 'zzz-oauth-browser-binding', version: 1, name: 'browser-bound-oauth-completion-handoff', steps: oauthBrowserBindingSteps },
       { family: 'zzzz-content-workflows', version: 1, name: 'tenant-scoped-content-drafts', steps: contentWorkflowSteps },
+      { family: 'zzzzz-agency-ads', version: 1, name: 'isolated-agency-meta-connections-and-client-assignments', steps: agencyAdsSteps },
     ], (step) => {
       process.stdout.write(`  ⏳  ${step.name} ... `);
     });
