@@ -15,6 +15,7 @@ const { assertExistingColumnTypes, assertExistingConstraintContract, assertDatab
 const { steps: oauthIntegrationSteps } = require('../../backend/db/oauth-migrations.cjs');
 const { steps: hybridAdsSteps } = require('../../backend/db/hybrid-ads-migrations.cjs');
 const { steps: oauthBrowserBindingSteps } = require('../../backend/db/oauth-browser-binding-migrations.cjs');
+const { steps: contentWorkflowSteps } = require('../../backend/db/content-workflow-migrations.cjs');
 
 
 // ─── Migration Steps ──────────────────────────────────────────────────────────
@@ -335,6 +336,7 @@ async function migrate() {
       },
       { family: 'zz-hybrid-ads', version: 1, name: 'tenant-scoped-hybrid-ad-account-preferences', steps: hybridAdsSteps },
       { family: 'zzz-oauth-browser-binding', version: 1, name: 'browser-bound-oauth-completion-handoff', steps: oauthBrowserBindingSteps },
+      { family: 'zzzz-content-workflows', version: 1, name: 'tenant-scoped-content-drafts', steps: contentWorkflowSteps },
     ], (step) => {
       process.stdout.write(`  ⏳  ${step.name} ... `);
     });
