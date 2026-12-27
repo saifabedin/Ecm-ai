@@ -16,7 +16,7 @@ The active Express application is server.js → src/app.js → src/routes/index.
 | Command | POST /api/command | No primary dashboard page currently uses it |
 | Meta integration | POST /api/integrations/meta/start, GET /api/integrations/meta/callback, POST /api/integrations/meta/complete, GET /api/integrations/meta/status, GET/PUT /api/integrations/meta/assets, GET /api/integrations/meta/campaigns, GET /api/integrations/meta/insights, DELETE /api/integrations/meta/connections/:connectionId | Connections |
 | Meta callbacks | POST /api/integrations/meta/deauthorize, POST /api/integrations/meta/data-deletion | Meta server-to-server |
-| Engine jobs | POST /api/engines/:slug/run, GET /api/engines/:slug/status/:job_id | No primary dashboard page currently uses this contract |
+| Engine jobs | POST /api/engines/:slug/run, GET /api/engines/:slug/status/:job_id, GET /api/engines/jobs?limit=1..50 | Dashboard recent activity (read-only) |
 | Engine callback | POST /api/internal/engine-callback | External engine provider |
 
 Protected workspace APIs require a verified JWT and UUID brand_id ownership. Historical backend routes are not mounted.
@@ -27,7 +27,7 @@ Protected workspace APIs require a verified JWT and UUID brand_id ownership. His
 |---|---|---|
 | /login, /register | Enabled | /api/auth/login, /api/auth/register |
 | /onboarding | Enabled | /api/onboarding/niche, connections, complete |
-| / | Enabled; dashboard now shows truthful live status | /api/onboarding/status, /api/integrations/meta/status |
+| / | Enabled; dashboard shows live workspace status and recent jobs | /api/onboarding/status, /api/integrations/meta/status, /api/engines/jobs |
 | /connections | Enabled | Onboarding connection settings and Meta integration APIs |
 | /settings | Enabled; password security only | /api/auth/change-password |
 | /help | Enabled as static help content | No backend mutation |
@@ -63,7 +63,8 @@ The active /api/engines/:slug/run and status/:job_id contracts are not interchan
 
 - One central feature registry controls route rendering and sidebar visibility.
 - Direct navigation to a disabled module shows an unavailable page; legacy components do not mount.
-- Dashboard no longer invents suggestions or sample performance metrics; it shows live onboarding and Meta connection status.
+- Dashboard no longer invents suggestions or sample performance metrics; it shows live onboarding, Meta connection status and a tenant-scoped recent-job list.
+- Engine history returns only job ID, engine slug, status and timestamps; it does not expose stored payloads or raw provider errors. Limit is bounded to 1–50.
 - Settings no longer reports localStorage-only profile/API/notification changes as server-saved. Only the backed password-change action remains.
 - Disabled screens explain the missing contract and state workspace data is unchanged.
 
