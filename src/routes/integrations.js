@@ -20,6 +20,7 @@ const {
   inspectAccessToken,
   getMetaProfile,
   getMetaAdAccounts,
+  getBusinessOwnedAdAccounts,
   getMetaPageAssets,
   normalizeMetaAccount,
   createMetaClient,
@@ -246,6 +247,20 @@ router.get('/meta/callback', async (req, res) => {
 
       stage = 'agency_asset_discovery';
       const accounts = await getMetaAdAccounts(config, longToken.access_token);
+      // Only accounts returned by the selected Business Portfolio's
+      // owned_ad_accounts edge are eligible for agency inventory.
+      const businessIds = [...new Set(accounts
+        .map(account => account.business?.id)
+        .filter(value => typeof value === 'string' && /^\\d+$/.test(value)))];
+      const verifiedOwnedIds = new Set();
+      for (const businessId of businessIds) {
+        const ownedIds = await getBusinessOwnedAdAccounts(config, longToken.access_token, businessId);
+        for (const accountId of ownedIds) verifiedOwnedIds.add(accountId);
+      }
+      const verifiedAccounts = accounts.map(account => ({
+        ...account,
+        __agencyOwnershipVerified: verifiedOwnedIds.has(account.id),
+      }));
       let pageAssets = [];
       try { pageAssets = await getMetaPageAssets(config, longToken.access_token); }
       catch (error) {
@@ -259,7 +274,16 @@ router.get('/meta/callback', async (req, res) => {
       const expiresAt = tokenInfo.expiresAt ||
         (Number(longToken.expires_in) > 0 ? new Date(Date.now() + Number(longToken.expires_in) * 1000) : null);
       const ticket = crypto.randomBytes(32).toString('base64url');
-      const normalized = [...accounts.map(normalizeMetaAccount), ...pageAssets];
+      const normalized = [
+        ...verifiedAccounts.map(account => ({
+          ...normalizeMetaAccount(account),
+          metadata: {
+            ...normalizeMetaAccount(account).metadata,
+            agency_ownership_verified: account.__agencyOwnershipVerified,
+          },
+        })),
+        ...pageAssets,
+      ];
 
       stage = 'pending_connection_persistence';
       await query(
@@ -585,6 +609,31 @@ router.post('/meta/agency/complete', requireAdmin, async (req, res, next) => {
       [pending.id]
     );
     const assets = Array.isArray(pending.assets) ? pending.assets : [];
+    const verifiedAccounts = assets.filter(asset =>
+      asset && asset.assetType === 'ad_account' &&
+      asset.metadata?.agency_ownership_verified === true &&
+      typeof asset.providerAssetId === 'string' && /^act_\\d+$/.test(asset.providerAssetId) &&
+      typeof asset.metadata?.business_id === 'string' && /^\\d+$/.test(asset.metadata.business_id)
+    );
+    for (const asset of verifiedAccounts) {
+      await client.query(
+        `INSERT INTO agency_meta_ad_accounts
+         (agency_id, connection_id, provider_asset_id, business_id, name, currency,
+          timezone_name, provider_status, ownership_verified_at, metadata)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), $9::jsonb)
+         ON CONFLICT (agency_id, provider_asset_id)
+         DO UPDATE SET connection_id = EXCLUDED.connection_id,
+           business_id = EXCLUDED.business_id, name = EXCLUDED.name,
+           currency = EXCLUDED.currency, timezone_name = EXCLUDED.timezone_name,
+           provider_status = EXCLUDED.provider_status,
+           ownership_verified_at = NOW(), metadata = EXCLUDED.metadata,
+           updated_at = NOW()`,
+        [pending.agency_id, saved.rows[0].id, asset.providerAssetId,
+          asset.metadata.business_id, asset.name, asset.currency || null,
+          asset.timezoneName || null, asset.providerStatus || null,
+          JSON.stringify(asset.metadata)]
+      );
+    }
     await client.query(
       `INSERT INTO agency_meta_audit_events
        (agency_id, actor_user_id, event_type, outcome, metadata)
@@ -592,6 +641,7 @@ router.post('/meta/agency/complete', requireAdmin, async (req, res, next) => {
       [pending.agency_id, pending.user_id, JSON.stringify({
         connection_id: saved.rows[0].id, discovered_asset_count: assets.length,
         ad_account_count: assets.filter(asset => asset.assetType === 'ad_account').length,
+        ownership_verified_ad_account_count: verifiedAccounts.length,
       })]
     );
     await client.query('COMMIT');
