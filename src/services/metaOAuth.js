@@ -167,13 +167,29 @@ function buildMetaAuthorizationUrl(config, state) {
 }
 
 function graphError(error) {
-  const status = error?.response?.status;
-  const metaCode = error?.response?.data?.error?.code;
-  const subcode = error?.response?.data?.error?.error_subcode;
+  const response = error?.response;
+  const providerError = response?.data?.error || {};
+  const upstreamStatus = Number.isInteger(response?.status) ? response.status : null;
+  const metaCode = providerError.code;
+  const subcode = providerError.error_subcode;
+  const rawMessage = typeof providerError.message === 'string' ? providerError.message : null;
+  // Provider messages are useful for diagnosis, but redact common credential/code
+  // query parameters and cap length before they reach operational logs.
+  const safeMessage = rawMessage
+    ? rawMessage.replace(/(access_token|client_secret|code)=([^&\\s]+)/gi, '$1=[REDACTED]').slice(0, 300)
+    : null;
   const result = new Error('Meta API request failed');
-  result.status = status === 401 || status === 403 ? status : 502;
+  result.status = upstreamStatus === 401 || upstreamStatus === 403 ? upstreamStatus : 502;
+  result.upstreamStatus = upstreamStatus;
   result.metaCode = Number.isInteger(metaCode) ? metaCode : undefined;
   result.metaSubcode = Number.isInteger(subcode) ? subcode : undefined;
+  result.metaType = typeof providerError.type === 'string' ? providerError.type.slice(0, 80) : null;
+  result.metaMessage = safeMessage;
+  result.fbtraceId = typeof providerError.fbtrace_id === 'string'
+    ? providerError.fbtrace_id.slice(0, 128)
+    : null;
+  if (!response && error?.code === 'ECONNABORTED') result.transportCode = 'TIMEOUT';
+  else if (!response && typeof error?.code === 'string') result.transportCode = error.code.slice(0, 80);
   return result;
 }
 
