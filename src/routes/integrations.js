@@ -221,13 +221,16 @@ router.get('/meta/callback', async (req, res) => {
     return redirectFrontend(res, config, 'error', 'expired_or_used_state');
   }
 
+  let callbackStage = 'authorization_code_validation';
   try {
     if (req.query.error || typeof req.query.code !== 'string' || req.query.code.length > 2048) {
       await recordAudit(stateRecord.brand_id, stateRecord.user_id, 'oauth_callback', 'failure', { reason: 'user_denied_or_missing_code' });
       return redirectFrontend(res, config, 'error', 'authorization_cancelled');
     }
 
+    callbackStage = 'authorization_code_exchange';
     const codeToken = await exchangeAuthorizationCode(config, req.query.code);
+    callbackStage = 'token_inspection';
     const initialTokenInfo = await inspectAccessToken(config, codeToken.access_token);
     // Login for Business may be configured to return a system-user token. Such
     // tokens are already business-scoped and are not exchanged as user tokens.
@@ -237,17 +240,31 @@ router.get('/meta/callback', async (req, res) => {
     const tokenInfo = initialTokenInfo.tokenType === 'SYSTEM_USER'
       ? initialTokenInfo
       : await inspectAccessToken(config, longToken.access_token);
+    callbackStage = 'profile_verification';
     const profile = await getMetaProfile(config, longToken.access_token);
     if (profile.id !== tokenInfo.providerUserId) throw new Error('Meta identity verification failed');
 
-    const [accounts, pageAssets] = await Promise.all([
-      getMetaAdAccounts(config, longToken.access_token),
-      getMetaPageAssets(config, longToken.access_token),
-    ]);
+    callbackStage = 'ad_account_discovery';
+    const accounts = await getMetaAdAccounts(config, longToken.access_token);
+    // Page/Instagram discovery is supplemental. A Page-specific permission or
+    // asset-access error must not prevent a valid ads connection from completing.
+    let pageAssets = [];
+    try {
+      callbackStage = 'page_instagram_discovery';
+      pageAssets = await getMetaPageAssets(config, longToken.access_token);
+    } catch (pageError) {
+      console.warn('[meta-oauth] optional Page/Instagram discovery failed', {
+        status: pageError.status || null,
+        meta_code: pageError.metaCode || null,
+        meta_subcode: pageError.metaSubcode || null,
+      });
+    }
+    callbackStage = 'token_encryption';
     const encrypted = encryptAccessToken(longToken.access_token, config.encryptionKey);
     const expiresAt = tokenInfo.expiresAt ||
       (Number(longToken.expires_in) > 0 ? new Date(Date.now() + Number(longToken.expires_in) * 1000) : null);
 
+    callbackStage = 'pending_connection_persistence';
     const completionTicket = crypto.randomBytes(32).toString('base64url');
     const normalized = [...accounts.map(normalizeMetaAccount), ...pageAssets];
     const client = await pool.connect();
@@ -283,8 +300,16 @@ router.get('/meta/callback', async (req, res) => {
       client.release();
     }
 
+    callbackStage = 'frontend_completion_redirect';
     return res.redirect(303, buildFrontendCompletionUrl(config, completionTicket));
   } catch (error) {
+    console.error('[meta-oauth] callback failed', {
+      stage: callbackStage,
+      code: error.code || null,
+      status: error.status || error.response?.status || null,
+      meta_code: error.metaCode || error.response?.data?.error?.code || null,
+      meta_subcode: error.metaSubcode || error.response?.data?.error?.error_subcode || null,
+    });
     await recordAudit(stateRecord.brand_id, stateRecord.user_id, 'oauth_callback', 'failure', {
       code: error.code || 'META_OAUTH_FAILED',
       meta_code: error.metaCode || null,
