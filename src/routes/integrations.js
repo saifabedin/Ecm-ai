@@ -434,8 +434,8 @@ router.put('/meta/assets', requireAdmin, async (req, res, next) => {
   try {
     await client.query('BEGIN');
     const owned = await client.query(
-      \`SELECT id FROM oauth_assets
-       WHERE brand_id = $1 AND connection_id = $2 AND asset_type = 'ad_account'\`,
+      `SELECT id FROM oauth_assets
+       WHERE brand_id = $1 AND connection_id = $2 AND asset_type = 'ad_account'`,
       [req.brand_id, connection_id]
     );
     if (!owned.rows.length) {
@@ -443,9 +443,9 @@ router.put('/meta/assets', requireAdmin, async (req, res, next) => {
       return next(createError('META_CONNECTION_NOT_FOUND', 'Meta connection was not found', 404));
     }
     const found = await client.query(
-      \`SELECT provider_asset_id, metadata FROM oauth_assets
+      `SELECT provider_asset_id, metadata FROM oauth_assets
        WHERE brand_id = $1 AND connection_id = $2
-         AND asset_type = 'ad_account' AND provider_asset_id = ANY($3::text[])\`,
+         AND asset_type = 'ad_account' AND provider_asset_id = ANY($3::text[])`,
       [req.brand_id, connection_id, asset_ids]
     );
     if (found.rows.length !== asset_ids.length) {
@@ -468,14 +468,14 @@ router.put('/meta/assets', requireAdmin, async (req, res, next) => {
     }
 
     await client.query(
-      \`UPDATE oauth_assets SET selected = provider_asset_id = ANY($3::text[]), updated_at = NOW()
-       WHERE brand_id = $1 AND connection_id = $2 AND asset_type = 'ad_account'\`,
+      `UPDATE oauth_assets SET selected = provider_asset_id = ANY($3::text[]), updated_at = NOW()
+       WHERE brand_id = $1 AND connection_id = $2 AND asset_type = 'ad_account'`,
       [req.brand_id, connection_id, asset_ids]
     );
     for (const preference of account_preferences) {
       const agencyBusinessId = preference.billing_owner === 'agency' ? config.agencyBusinessId : null;
       await client.query(
-        \`INSERT INTO oauth_ad_account_preferences
+        `INSERT INTO oauth_ad_account_preferences
           (brand_id, connection_id, provider_asset_id, management_mode, billing_owner,
            agency_business_id, created_by_user_id, updated_by_user_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
@@ -484,7 +484,7 @@ router.put('/meta/assets', requireAdmin, async (req, res, next) => {
            billing_owner = EXCLUDED.billing_owner,
            agency_business_id = EXCLUDED.agency_business_id,
            updated_by_user_id = EXCLUDED.updated_by_user_id,
-           updated_at = NOW()\`,
+           updated_at = NOW()`,
         [req.brand_id, connection_id, preference.provider_asset_id,
           preference.management_mode, preference.billing_owner, agencyBusinessId, req.user.user_id]
       );
