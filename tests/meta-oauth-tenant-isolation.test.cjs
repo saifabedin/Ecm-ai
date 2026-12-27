@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const { pool } = require('../src/config/db');
@@ -198,6 +199,59 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
       headers: { authorization: `Bearer ${tokenA}`, 'x-brand-id': brandA },
     });
     assert.equal(crossTenantDelete.status, 404);
+
+    const browserNonce = crypto.randomBytes(32).toString('hex');
+    const completionTicket = crypto.randomBytes(32).toString('base64url');
+    const ticketHash = crypto.createHash('sha256').update(completionTicket).digest('hex');
+    const browserNonceHash = crypto.createHash('sha256').update(browserNonce).digest('hex');
+    await client.query(
+      `INSERT INTO oauth_pending_connections
+        (ticket_hash, brand_id, user_id, browser_nonce_hash, provider, provider_user_id,
+         provider_user_name, access_token_ciphertext, access_token_iv, access_token_tag,
+         granted_scopes, assets, expires_at)
+       VALUES ($1, $2, $3, $4, 'meta', 'meta-pending-user', 'Pending Meta User',
+         $5, $6, $7, ARRAY['ads_read','business_management'],
+         $8::jsonb, NOW() + INTERVAL '10 minutes')`,
+      [ticketHash, brandA, userA, browserNonceHash, encrypted.ciphertext, encrypted.iv,
+        encrypted.tag, JSON.stringify([{
+          providerAssetId: 'act_30003', assetType: 'ad_account', name: 'Pending Customer Ads',
+          currency: 'INR', timezoneName: 'Asia/Kolkata', providerStatus: 1, metadata: { business_id: 'biz_300' },
+        }])]
+    );
+
+    const wrongTenantCompletion = await fetch(base + '/meta/complete', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tokenB}`, 'x-brand-id': brandB, 'content-type': 'application/json' },
+      body: JSON.stringify({ ticket: completionTicket, browser_nonce: browserNonce }),
+    });
+    assert.equal(wrongTenantCompletion.status, 404);
+
+    const wrongBrowserCompletion = await fetch(base + '/meta/complete', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tokenA}`, 'x-brand-id': brandA, 'content-type': 'application/json' },
+      body: JSON.stringify({ ticket: completionTicket, browser_nonce: crypto.randomBytes(32).toString('hex') }),
+    });
+    assert.equal(wrongBrowserCompletion.status, 404);
+
+    const finalized = await fetch(base + '/meta/complete', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tokenA}`, 'x-brand-id': brandA, 'content-type': 'application/json' },
+      body: JSON.stringify({ ticket: completionTicket, browser_nonce: browserNonce }),
+    });
+    assert.equal(finalized.status, 200);
+    assert.equal((await finalized.json()).connected, true);
+
+    const replayedCompletion = await fetch(base + '/meta/complete', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tokenA}`, 'x-brand-id': brandA, 'content-type': 'application/json' },
+      body: JSON.stringify({ ticket: completionTicket, browser_nonce: browserNonce }),
+    });
+    assert.equal(replayedCompletion.status, 404);
+    const pendingConnection = await client.query(
+      'SELECT id FROM oauth_connections WHERE brand_id = $1 AND provider_user_id = $2',
+      [brandA, 'meta-pending-user']
+    );
+    assert.equal(pendingConnection.rowCount, 1);
     const tenantBStillExists = await client.query(
       'SELECT id FROM oauth_connections WHERE id = $1 AND brand_id = $2',
       [connectionB, brandB]
