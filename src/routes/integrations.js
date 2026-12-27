@@ -395,6 +395,54 @@ router.post('/meta/agency/workspace', requireAdmin, async (req, res, next) => {
   }
 });
 
+router.post('/meta/agency/start', metaOAuthStartLimiter, requireAdmin, async (req, res, next) => {
+  let config;
+  try { config = getMetaConfig(); } catch {
+    return next(createError('META_OAUTH_NOT_CONFIGURED', 'Meta OAuth is not configured yet', 503));
+  }
+  if (!config.enabled) return next(createError('META_OAUTH_DISABLED', 'Meta OAuth is currently disabled', 503));
+  const browserNonce = req.body?.browser_nonce;
+  if (typeof browserNonce !== 'string' || !/^[a-f0-9]{64}$/i.test(browserNonce)) {
+    return next(createError('VALIDATION_ERROR', 'A valid browser-bound OAuth nonce is required', 400));
+  }
+
+  try {
+    const workspace = await query(
+      `SELECT agency_id FROM agency_workspaces
+       WHERE owner_brand_id = $1 AND status = 'active' LIMIT 1`,
+      [req.brand_id]
+    );
+    if (!workspace.rows[0]) {
+      return next(createError('AGENCY_WORKSPACE_REQUIRED', 'Create an agency workspace before connecting its Meta account', 409));
+    }
+    const { state, stateHash } = createOAuthState();
+    const browserNonceHash = hashOAuthState(browserNonce);
+    await query(
+      `DELETE FROM agency_meta_oauth_states
+       WHERE owner_brand_id = $1 AND (expires_at < NOW() - INTERVAL '1 day' OR consumed_at IS NOT NULL)`,
+      [req.brand_id]
+    );
+    await query(
+      `INSERT INTO agency_meta_oauth_states
+       (state_hash, agency_id, owner_brand_id, user_id, browser_nonce_hash, expires_at)
+       VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '10 minutes')`,
+      [stateHash, workspace.rows[0].agency_id, req.brand_id, req.user.user_id, browserNonceHash]
+    );
+    await query(
+      `INSERT INTO agency_meta_audit_events
+       (agency_id, actor_user_id, event_type, outcome, metadata)
+       VALUES ($1, $2, 'agency_meta_oauth_started', 'success', $3::jsonb)`,
+      [workspace.rows[0].agency_id, req.user.user_id, JSON.stringify({ owner_brand_id: req.brand_id })]
+    );
+    return res.json({ success: true, authorization_url: buildMetaAuthorizationUrl(config, state) });
+  } catch (error) {
+    if (error.code === '42P01') {
+      return next(createError('AGENCY_SCHEMA_NOT_READY', 'Agency OAuth schema is not installed yet', 503));
+    }
+    return next(createError('AGENCY_META_OAUTH_START_FAILED', 'Agency Meta authorization could not be started', 500));
+  }
+});
+
 router.post('/meta/start', metaOAuthStartLimiter, requireAdmin, async (req, res, next) => {
   let config;
   try { config = getMetaConfig(); } catch {
