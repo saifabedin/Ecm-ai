@@ -31,17 +31,6 @@ module.exports = {
       },
       error_file: path.join(logsDir, 'api-error.log'),
       out_file: path.join(logsDir, 'api-out.log')
-    },
-    {
-      ...common,
-      name: 'ecm-worker',
-      script: path.join(__dirname, 'backend/queues/worker.cjs'),
-      max_memory_restart: '1G',
-      env: {
-        NODE_ENV: 'production'
-      },
-      error_file: path.join(logsDir, 'worker-error.log'),
-      out_file: path.join(logsDir, 'worker-out.log')
     }
   ]
 };
