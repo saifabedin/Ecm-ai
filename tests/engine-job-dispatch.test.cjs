@@ -119,6 +119,7 @@ test('Meta campaign write engines can only be enabled by an explicit platform fl
   const dispatch = createEngineJobDispatcher({
     createJobId: () => JOB_ID,
     isCampaignWritesEnabled: () => true,
+    resolveWebhookUrlFn: () => 'https://engine.example.test/webhook',
     queryFn: async (sql, params) => { calls.push({ kind: 'db', sql, params }); },
     triggerFn: async (...args) => { calls.push({ kind: 'trigger', args }); },
   });
