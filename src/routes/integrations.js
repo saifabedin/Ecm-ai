@@ -328,6 +328,73 @@ router.get('/meta/callback', async (req, res) => {
 
 router.use(authenticateJWT, requireBrandId, verifyBrandOwnership);
 
+// Agency workspace is a distinct control-plane identity. It is owned by one
+// platform brand; client brands are attached later only through explicit,
+// audited ad-account assignments.
+router.get('/meta/agency/workspace', requireAdmin, async (req, res, next) => {
+  try {
+    const result = await query(
+      `SELECT agency_id, name, status, created_at, updated_at
+       FROM agency_workspaces WHERE owner_brand_id = $1 LIMIT 1`,
+      [req.brand_id]
+    );
+    return res.json({ success: true, workspace: result.rows[0] || null });
+  } catch (error) {
+    if (error.code === '42P01') {
+      return next(createError('AGENCY_SCHEMA_NOT_READY', 'Agency workspace schema is not installed yet', 503));
+    }
+    return next(createError('AGENCY_WORKSPACE_LOAD_FAILED', 'Agency workspace could not be loaded', 500));
+  }
+});
+
+router.post('/meta/agency/workspace', requireAdmin, async (req, res, next) => {
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  if (!name || name.length > 120 || /[<>\\u0000-\\u001f]/.test(name)) {
+    return next(createError('VALIDATION_ERROR', 'Agency name must be 1–120 safe characters', 400));
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const existing = await client.query(
+      'SELECT agency_id, name, status, created_at, updated_at FROM agency_workspaces WHERE owner_brand_id = $1 FOR UPDATE',
+      [req.brand_id]
+    );
+    if (existing.rows[0]) {
+      await client.query('ROLLBACK');
+      return res.status(200).json({ success: true, workspace: existing.rows[0], created: false });
+    }
+    const created = await client.query(
+      `INSERT INTO agency_workspaces (owner_brand_id, name, created_by_user_id)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (owner_brand_id) DO NOTHING
+       RETURNING agency_id, name, status, created_at, updated_at`,
+      [req.brand_id, name, req.user.user_id]
+    );
+    const workspace = created.rows[0] || (await client.query(
+      'SELECT agency_id, name, status, created_at, updated_at FROM agency_workspaces WHERE owner_brand_id = $1',
+      [req.brand_id]
+    )).rows[0];
+    await client.query(
+      `INSERT INTO agency_meta_audit_events (agency_id, actor_user_id, event_type, outcome, metadata)
+       VALUES ($1, $2, 'agency_workspace_created', $3, $4::jsonb)`,
+      [workspace.agency_id, req.user.user_id, created.rowCount ? 'success' : 'failure',
+        JSON.stringify({ owner_brand_id: req.brand_id })]
+    );
+    await client.query('COMMIT');
+    return res.status(created.rowCount ? 201 : 200).json({
+      success: true, workspace, created: Boolean(created.rowCount),
+    });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (error.code === '42P01') {
+      return next(createError('AGENCY_SCHEMA_NOT_READY', 'Agency workspace schema is not installed yet', 503));
+    }
+    return next(createError('AGENCY_WORKSPACE_CREATE_FAILED', 'Agency workspace could not be created', 500));
+  } finally {
+    client.release();
+  }
+});
+
 router.post('/meta/start', metaOAuthStartLimiter, requireAdmin, async (req, res, next) => {
   let config;
   try { config = getMetaConfig(); } catch {
