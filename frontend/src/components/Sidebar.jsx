@@ -23,6 +23,7 @@ import {
 import { Link, useLocation } from 'react-router-dom'
 import { useSidebar } from '../context/SidebarContext'
 import { useAuth } from '../context/AuthContext'
+import { isFeatureAvailable } from '../config/featureAvailability.js'
 
 const menuItems = [
   { label: 'Home', path: '/', icon: Home },
@@ -77,6 +78,11 @@ export default function Sidebar() {
 
   // Track which groups are open by their label key
   const [openGroups, setOpenGroups] = useState({ 'Sales AI': true, 'Content & Ads': false, 'Studio': false })
+  const visibleMenuItems = menuItems
+    .map(item => item.children
+      ? { ...item, children: item.children.filter(child => isFeatureAvailable(child.path)) }
+      : item)
+    .filter(item => item.children ? item.children.length > 0 : isFeatureAvailable(item.path))
 
   const toggleGroup = (label) => {
     setOpenGroups(prev => ({ ...prev, [label]: !prev[label] }))
@@ -97,7 +103,7 @@ export default function Sidebar() {
       </div>
 
       <nav className="flex flex-col gap-1.5 flex-1 overflow-y-auto no-scrollbar">
-        {menuItems.map((item, idx) => {
+        {visibleMenuItems.map((item, idx) => {
           const Icon = item.icon
           const hasChildren = !!item.children
           const isGroupOpen = openGroups[item.label]
@@ -165,7 +171,7 @@ export default function Sidebar() {
         })}
 
         {/* Admin Panel — super admins only */}
-        {user?.is_super_admin && (
+        {user?.is_super_admin && isFeatureAvailable('/admin') && (
           <Link
             to="/admin"
             className={`flex items-center rounded-lg text-sm font-medium transition-colors w-full text-left ${
