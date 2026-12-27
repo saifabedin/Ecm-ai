@@ -551,6 +551,12 @@ router.put('/meta/assets', requireAdmin, async (req, res, next) => {
        WHERE brand_id = $1 AND connection_id = $2 AND asset_type = 'ad_account'`,
       [req.brand_id, connection_id, asset_ids]
     );
+    await client.query(
+      `DELETE FROM oauth_ad_account_preferences
+       WHERE brand_id = $1 AND connection_id = $2
+         AND NOT (provider_asset_id = ANY($3::text[]))`,
+      [req.brand_id, connection_id, asset_ids]
+    );
     for (const preference of account_preferences) {
       const agencyBusinessId = preference.billing_owner === 'agency' ? config.agencyBusinessId : null;
       await client.query(
