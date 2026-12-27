@@ -71,7 +71,7 @@ router.post('/', authenticateJWT, requireBrandId, verifyBrandOwnership, async (r
       [brand_id, command, JSON.stringify(args), JSON.stringify({ error: err.message })]
     ).catch(() => {});
 
-    next(createError('COMMAND_FAILED', err.message, 500));
+    next(createError(err.error_code || 'COMMAND_FAILED', err.message, err.status || 500));
   }
 });
 
@@ -109,6 +109,7 @@ async function handleDeploy(brand_id, args, user) {
   const { job_id } = await dispatchEngineJob({
     slug: args.engine_id,
     brand_id,
+    actorRole: user.role,
     payload: { input: args.input || {}, mode: 'deploy' },
     initiated_by: user.user_id,
   });
@@ -156,7 +157,7 @@ async function handleTest(brand_id, args) {
 // Calls optimization-spider (engine-10) with the last 24hr agent_logs context.
 //
 // args: {} (optional context)
-async function handleOptimize(brand_id, args) {
+async function handleOptimize(brand_id, args, user) {
   // Fetch last 24hr agent_logs for this brand to give optimizer context
   const logsResult = await query(
     `SELECT agent_type, input, output, tokens_used, created_at
@@ -170,6 +171,7 @@ async function handleOptimize(brand_id, args) {
   const { job_id } = await dispatchEngineJob({
     slug: 'optimization-spider',
     brand_id,
+    actorRole: user?.role,
     payload: {
       agent_logs: logsResult.rows,
       context: args.context || {},
