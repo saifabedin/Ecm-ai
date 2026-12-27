@@ -428,6 +428,50 @@ test('agency workspace provisioning is admin-only, tenant-scoped and idempotent'
     const statusBody = await agencyStatus.json();
     assert.equal(statusBody.connections.length, 1);
     assert.equal(statusBody.connections[0].provider_user_id, 'agency-meta-user');
+
+    const agencyConnection = await client.query(
+      'SELECT id FROM agency_meta_connections WHERE agency_id = $1 AND provider_user_id = $2',
+      [workspaceId, 'agency-meta-user']
+    );
+    const adAccount = (await client.query(
+      `INSERT INTO agency_meta_ad_accounts
+       (agency_id, connection_id, provider_asset_id, business_id, name, ownership_verified_at)
+       VALUES ($1, $2, 'act_123456789', '123456789', 'Verified Agency Account', NOW())
+       RETURNING id`,
+      [workspaceId, agencyConnection.rows[0].id]
+    )).rows[0];
+    const assignmentUrl = base.replace('/workspace', '/assignments');
+    const assigned = await fetch(assignmentUrl, {
+      method: 'POST', headers: headersA,
+      body: JSON.stringify({ ad_account_id: adAccount.id, client_brand_id: brandB }),
+    });
+    assert.equal(assigned.status, 200);
+    const assignmentBody = await assigned.json();
+    assert.equal(assignmentBody.assignment.status, 'active');
+    assert.equal(assignmentBody.assignment.client_brand_id, brandB);
+
+    const brandC = (await client.query(
+      "INSERT INTO brands (name, business_name) VALUES ('OAuth Tenant C', 'OAuth Tenant C') RETURNING brand_id"
+    )).rows[0].brand_id;
+    brands.push(brandC);
+    const duplicateAssignment = await fetch(assignmentUrl, {
+      method: 'POST', headers: headersA,
+      body: JSON.stringify({ ad_account_id: adAccount.id, client_brand_id: brandC }),
+    });
+    assert.equal(duplicateAssignment.status, 409);
+
+    const listed = await fetch(assignmentUrl, { headers: headersA });
+    assert.equal(listed.status, 200);
+    assert.equal((await listed.json()).assignments.length, 1);
+
+    const revoked = await fetch(`${assignmentUrl}/${assignmentBody.assignment.id}`, {
+      method: 'DELETE', headers: headersA,
+    });
+    assert.equal(revoked.status, 200);
+    assert.equal((await revoked.json()).revoked, true);
+
+    const afterRevoke = await fetch(assignmentUrl, { headers: headersA });
+    assert.equal((await afterRevoke.json()).assignments[0].status, 'revoked');
   } finally {
     if (server) await new Promise(resolve => server.close(resolve));
     if (brands.length) {
