@@ -17,6 +17,7 @@ The active Express application is server.js → src/app.js → src/routes/index.
 | Meta integration | POST /api/integrations/meta/start, GET /api/integrations/meta/callback, POST /api/integrations/meta/complete, GET /api/integrations/meta/status, GET/PUT /api/integrations/meta/assets, GET /api/integrations/meta/campaigns, GET /api/integrations/meta/insights, DELETE /api/integrations/meta/connections/:connectionId | Connections |
 | Meta callbacks | POST /api/integrations/meta/deauthorize, POST /api/integrations/meta/data-deletion | Meta server-to-server |
 | Engine jobs | POST /api/engines/:slug/run, GET /api/engines/:slug/status/:job_id, GET /api/engines/jobs?limit=1..50 | Dashboard recent activity (read-only) |
+| Content drafts | GET/POST /api/content/drafts, GET/PUT/DELETE /api/content/drafts/:id | API foundation only; creation UI remains gated |
 | Engine callback | POST /api/internal/engine-callback | External engine provider |
 
 Protected workspace APIs require a verified JWT and UUID brand_id ownership. Historical backend routes are not mounted.
@@ -44,7 +45,7 @@ Protected workspace APIs require a verified JWT and UUID brand_id ownership. His
 | /agent-collaboration | /api/collaboration/*, /api/agents/activity |
 | /self-learning | /api/lessons/* |
 | /executive-dashboard, /system-health | /api/executive/overview |
-| /content/create, /chat, /autopilot | Legacy /api/orchestrator, /api/jobs/:id, /api/drafts; active backend has engine run/status and command contracts instead |
+| /content/create, /chat, /autopilot | Legacy /api/orchestrator and /api/jobs/:id are not supported; tenant-scoped draft CRUD now exists at /api/content/drafts, but generation UI still needs wiring to engine run/status |
 | /content/ads | Legacy /api/campaigns CRUD; Meta currently exposes read-only assets, campaigns and insights |
 | /content/schedule | /api/scheduled-posts, /api/drafts |
 | /crm, /funnel, /leads/intel, /research | /api/team/api/lead-intel/* |
@@ -65,6 +66,8 @@ The active /api/engines/:slug/run and status/:job_id contracts are not interchan
 - Direct navigation to a disabled module shows an unavailable page; legacy components do not mount.
 - Dashboard no longer invents suggestions or sample performance metrics; it shows live onboarding, Meta connection status and a tenant-scoped recent-job list.
 - Engine history returns only job ID, engine slug, status and timestamps; it does not expose stored payloads or raw provider errors. Limit is bounded to 1–50.
+- Content draft CRUD is tenant-scoped by UUID brand_id, validates platform/status/JSON shape and payload size, limits list size, and returns 404 for cross-tenant IDs. Draft deletion only deletes a saved draft; it does not publish or delete external social content.
+- Content draft schema is tracked in the `zzzz-content-workflows` migration family and included in the schema contract.
 - Settings no longer reports localStorage-only profile/API/notification changes as server-saved. Only the backed password-change action remains.
 - Disabled screens explain the missing contract and state workspace data is unchanged.
 
