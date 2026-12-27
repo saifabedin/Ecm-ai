@@ -10,6 +10,15 @@ const router = Router();
 const PLATFORMS = new Set(['instagram', 'facebook', 'linkedin', 'tiktok', 'youtube', 'x']);
 const STATUSES = new Set(['draft', 'archived']);
 const MAX_CONTENT_BYTES = 64 * 1024;
+const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function validateDraftId(id, next) {
+  if (!UUID_V4_RE.test(id || '')) {
+    next(createError('VALIDATION_ERROR', 'Draft ID must be a valid UUID v4', 400));
+    return false;
+  }
+  return true;
+}
 
 router.use(authenticateJWT, requireBrandId, verifyBrandOwnership);
 
@@ -52,7 +61,7 @@ router.post('/drafts', async (req, res, next) => {
       '(brand_id, created_by_user_id, platform, title, caption, content, status) ' +
       'VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7) ' +
       'RETURNING id, platform, title, caption, content, status, created_at, updated_at',
-      [req.brand_id, req.user.user_id, body.platform, body.title.trim(), body.caption, JSON.stringify(body.content), body.status || 'draft']
+      [req.brand_id, req.user.brand_id === req.brand_id ? req.user.user_id : null, body.platform, body.title.trim(), body.caption, JSON.stringify(body.content), body.status || 'draft']
     );
     return success(res, { draft: result.rows[0] }, 201);
   } catch {
@@ -61,6 +70,7 @@ router.post('/drafts', async (req, res, next) => {
 });
 
 router.get('/drafts/:id', async (req, res, next) => {
+  if (!validateDraftId(req.params.id, next)) return;
   try {
     const result = await query(
       'SELECT id, platform, title, caption, content, status, created_at, updated_at ' +
@@ -75,6 +85,7 @@ router.get('/drafts/:id', async (req, res, next) => {
 });
 
 router.put('/drafts/:id', async (req, res, next) => {
+  if (!validateDraftId(req.params.id, next)) return;
   const body = req.body?.draft;
   const validationError = validateDraft(body);
   if (validationError) return next(createError('VALIDATION_ERROR', validationError, 400));
@@ -93,6 +104,7 @@ router.put('/drafts/:id', async (req, res, next) => {
 });
 
 router.delete('/drafts/:id', async (req, res, next) => {
+  if (!validateDraftId(req.params.id, next)) return;
   try {
     const result = await query(
       'DELETE FROM public.content_drafts WHERE id = $1 AND brand_id = $2 RETURNING id',
