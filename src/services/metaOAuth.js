@@ -43,7 +43,7 @@ function getMetaConfig(env = process.env) {
     throw new Error('Meta OAuth URLs, app ID or frontend origin are invalid');
   }
   const agencyBusinessId = env.META_AGENCY_BUSINESS_ID || '';
-  if (agencyBusinessId && !/^\\d+$/.test(agencyBusinessId)) {
+  if (agencyBusinessId && !/^\d+$/.test(agencyBusinessId)) {
     throw new Error('META_AGENCY_BUSINESS_ID must be a numeric Meta Business ID');
   }
   return {
