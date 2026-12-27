@@ -445,10 +445,24 @@ test('agency workspace provisioning is admin-only, tenant-scoped and idempotent'
       method: 'POST', headers: headersA,
       body: JSON.stringify({ ad_account_id: adAccount.id, client_brand_id: brandB }),
     });
-    assert.equal(assigned.status, 200);
+    assert.equal(assigned.status, 202);
     const assignmentBody = await assigned.json();
-    assert.equal(assignmentBody.assignment.status, 'active');
+    assert.equal(assignmentBody.assignment.status, 'pending');
+    assert.equal(assignmentBody.awaiting_client_approval, true);
     assert.equal(assignmentBody.assignment.client_brand_id, brandB);
+
+    const clientPending = await fetch(base.replace('/workspace', '/client-assignments'), {
+      headers: { authorization: `Bearer ${tokenB}`, 'x-brand-id': brandB },
+    });
+    assert.equal(clientPending.status, 200);
+    assert.equal((await clientPending.json()).assignments.length, 1);
+
+    const accepted = await fetch(
+      `${base.replace('/workspace', '/client-assignments')}/${assignmentBody.assignment.id}/accept`,
+      { method: 'POST', headers: { authorization: `Bearer ${tokenB}`, 'x-brand-id': brandB } }
+    );
+    assert.equal(accepted.status, 200);
+    assert.equal((await accepted.json()).accepted, true);
 
     const brandC = (await client.query(
       "INSERT INTO brands (name, business_name) VALUES ('OAuth Tenant C', 'OAuth Tenant C') RETURNING brand_id"
