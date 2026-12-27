@@ -534,7 +534,14 @@ router.get('/meta/status', async (req, res, next) => {
       agency_owned_account_count: 0,
       connections,
     });
-  } catch {
+  } catch (error) {
+    console.error('[meta-oauth] status query failed', {
+      code: error.code || null,
+      constraint: error.constraint || null,
+      table: error.table || null,
+      column: error.column || null,
+      message: error.message || 'unknown database error',
+    });
     return next(createError('INTEGRATION_STATUS_FAILED', 'Integration status could not be loaded', 500));
   }
 });
