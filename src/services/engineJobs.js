@@ -20,6 +20,7 @@ function createEngineJobDispatcher({
   createJobId = uuidv4,
   loggerInstance = logger,
   getCallbackSecret = () => process.env.ENGINE_CALLBACK_SECRET,
+  resolveWebhookUrlFn = resolveWebhookUrl,
   isCampaignWritesEnabled = () => process.env.META_CAMPAIGN_WRITES_ENABLED === 'true',
 } = {}) {
   return async function dispatchEngineJob({ slug, brand_id, payload = {}, initiated_by = null, actorRole = null } = {}) {
@@ -48,7 +49,7 @@ function createEngineJobDispatcher({
     }
 
     // Require a valid provider-neutral webhook target and callback secret before creating a job.
-    resolveWebhookUrl(slug);
+    resolveWebhookUrlFn(slug);
     const callbackSecret = getCallbackSecret();
     if (typeof callbackSecret !== 'string' || callbackSecret.trim().length < 32) {
       throw new Error('ENGINE_CALLBACK_SECRET must contain at least 32 characters before dispatch');
