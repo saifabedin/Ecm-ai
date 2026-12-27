@@ -491,8 +491,12 @@ router.put('/meta/assets', requireAdmin, async (req, res, next) => {
     }
     await client.query('COMMIT');
     return res.json({ success: true, selected_count: asset_ids.length, preferences_saved: account_preferences.length });
-  } catch {
+  } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
+    if (error.code === '23505') {
+      return next(createError('META_ACCOUNT_ALREADY_ASSIGNED',
+        'This ad account is already assigned to another customer workspace. Each customer must use a separate ad account.', 409));
+    }
     return next(createError('META_ASSET_SELECTION_FAILED', 'Ad-account selection could not be saved', 500));
   } finally {
     client.release();
