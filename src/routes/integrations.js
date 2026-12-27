@@ -199,7 +199,17 @@ router.get('/meta/callback', async (req, res) => {
 
   const state = typeof req.query.state === 'string' ? req.query.state : '';
   const cookieState = readCookie(req.headers.cookie, META_COOKIE_NAME);
-  if (!state || !cookieState || !safeStringEqual(state, cookieState)) {
+  const stateMatchesCookie = Boolean(state && cookieState && safeStringEqual(state, cookieState));
+  if (!stateMatchesCookie) {
+    // Never log OAuth state or cookie values. These flags are sufficient to
+    // distinguish a missing browser cookie from a stale/mismatched state.
+    console.warn('[meta-oauth] callback state verification failed', {
+      statePresent: Boolean(state),
+      cookieHeaderPresent: typeof req.headers.cookie === 'string',
+      stateCookiePresent: Boolean(cookieState),
+      stateMatchesCookie,
+      userAgentPresent: typeof req.headers['user-agent'] === 'string',
+    });
     clearStateCookie(res, config);
     return redirectFrontend(res, config, 'error', 'invalid_state');
   }
