@@ -317,6 +317,29 @@ async function getMetaAdAccounts(config, accessToken) {
 }
 
 
+async function getBusinessOwnedAdAccounts(config, accessToken, businessId) {
+  if (typeof businessId !== 'string' || !/^\\d+$/.test(businessId)) {
+    throw new Error('A verified Meta Business ID is required');
+  }
+  const client = createMetaClient(config, accessToken);
+  const owned = new Set();
+  let after;
+  for (let page = 0; page < 3; page += 1) {
+    const result = await client.get(`/${businessId}/owned_ad_accounts`, {
+      fields: 'id,name,account_status,currency,timezone_name,business{id,name}',
+      limit: 100,
+      ...(after ? { after } : {}),
+    });
+    if (!Array.isArray(result?.data)) throw new Error('Meta owned ad-account response was invalid');
+    for (const account of result.data) {
+      if (typeof account.id === 'string' && /^act_\\d+$/.test(account.id)) owned.add(account.id);
+    }
+    after = result.paging?.cursors?.after;
+    if (!result.paging?.next || !after || owned.size >= 300) break;
+  }
+  return owned;
+}
+
 async function getMetaPageAssets(config, accessToken) {
   const client = createMetaClient(config, accessToken);
   const assets = [];
@@ -408,6 +431,7 @@ module.exports = {
   inspectAccessToken,
   getMetaProfile,
   getMetaAdAccounts,
+  getBusinessOwnedAdAccounts,
   getMetaPageAssets,
   normalizeMetaAccount,
   buildFrontendResultUrl,
