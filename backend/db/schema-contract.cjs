@@ -135,6 +135,19 @@ const CORE_CONTRACT = {
     created_at: ['timestamp with time zone', 'timestamptz', 'NO'],
     updated_at: ['timestamp with time zone', 'timestamptz', 'NO'],
   },
+  oauth_ad_account_preferences: {
+    id: ['uuid', 'uuid', 'NO'],
+    brand_id: ['uuid', 'uuid', 'NO'],
+    connection_id: ['uuid', 'uuid', 'NO'],
+    provider_asset_id: ['character varying', 'varchar', 'NO'],
+    management_mode: ['character varying', 'varchar', 'NO'],
+    billing_owner: ['character varying', 'varchar', 'NO'],
+    agency_business_id: ['character varying', 'varchar', 'YES'],
+    created_by_user_id: ['uuid', 'uuid', 'YES'],
+    updated_by_user_id: ['uuid', 'uuid', 'YES'],
+    created_at: ['timestamp with time zone', 'timestamptz', 'NO'],
+    updated_at: ['timestamp with time zone', 'timestamptz', 'NO'],
+  },
   oauth_audit_events: {
     id: ['uuid', 'uuid', 'NO'],
     brand_id: ['uuid', 'uuid', 'NO'],
@@ -187,6 +200,7 @@ const REQUIRED_INDEXES = [
   'idx_oauth_connections_brand_provider',
   'idx_oauth_assets_brand_selected',
   'idx_oauth_audit_brand_created',
+  'idx_oauth_ad_account_preferences_brand',
 ];
 
 const REQUIRED_CONSTRAINTS = [
@@ -202,6 +216,11 @@ const REQUIRED_CONSTRAINTS = [
   { table: 'oauth_assets', name: 'oauth_assets_pkey' },
   { table: 'oauth_assets', name: 'oauth_assets_connection_brand_fk' },
   { table: 'oauth_audit_events', name: 'oauth_audit_events_pkey' },
+  { table: 'oauth_ad_account_preferences', name: 'oauth_ad_account_preferences_pkey' },
+  { table: 'oauth_ad_account_preferences', name: 'oauth_ad_account_preferences_connection_brand_fk' },
+  { table: 'oauth_ad_account_preferences', name: 'oauth_ad_account_preferences_asset_fk' },
+  { table: 'oauth_ad_account_preferences', name: 'oauth_ad_account_preferences_tenant_account_unique' },
+  { table: 'oauth_ad_account_preferences', name: 'oauth_ad_account_preferences_agency_billing_check' },
  ];
 
 const REQUIRED_DEFINITIONS = [
@@ -221,6 +240,8 @@ const REQUIRED_DEFINITIONS = [
   { table: 'oauth_connections', contains: 'FOREIGN KEY (brand_id) REFERENCES brands(brand_id)' },
   { table: 'oauth_assets', contains: 'FOREIGN KEY (connection_id, brand_id) REFERENCES oauth_connections(id, brand_id)' },
   { table: 'oauth_audit_events', contains: 'FOREIGN KEY (brand_id) REFERENCES brands(brand_id)' },
+  { table: 'oauth_ad_account_preferences', contains: 'FOREIGN KEY (connection_id, brand_id) REFERENCES oauth_connections(id, brand_id)' },
+  { table: 'oauth_ad_account_preferences', contains: 'FOREIGN KEY (connection_id, provider_asset_id) REFERENCES oauth_assets(connection_id, provider_asset_id)' },
 ];
 
 async function readSchemaSnapshot(client) {
