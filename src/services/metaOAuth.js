@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const axios = require('axios');
 
 const META_COOKIE_NAME = 'ecm_meta_oauth_tx';
-const META_REQUIRED_SCOPES = ['ads_read', 'business_management'];
+const META_REQUIRED_SCOPES = ['ads_read', 'business_management', 'pages_show_list', 'pages_read_engagement', 'instagram_basic'];
 const META_ALLOWED_DATE_PRESETS = new Set(['today', 'yesterday', 'last_7d', 'last_30d']);
 
 function getMetaConfig(env = process.env) {
@@ -42,12 +42,17 @@ function getMetaConfig(env = process.env) {
       !/^\d+$/.test(env.META_APP_ID)) {
     throw new Error('Meta OAuth URLs, app ID or frontend origin are invalid');
   }
+  const agencyBusinessId = env.META_AGENCY_BUSINESS_ID || '';
+  if (agencyBusinessId && !/^\\d+$/.test(agencyBusinessId)) {
+    throw new Error('META_AGENCY_BUSINESS_ID must be a numeric Meta Business ID');
+  }
   return {
     enabled: true,
     version,
     appId: env.META_APP_ID,
     appSecret: env.META_APP_SECRET,
     loginConfigId: env.META_LOGIN_CONFIG_ID,
+    agencyBusinessId: agencyBusinessId || null,
     redirectUri: redirect.toString(),
     frontendUrl: frontend.origin,
     encryptionKey: Buffer.from(encryptionKey, 'hex'),
@@ -295,6 +300,44 @@ async function getMetaAdAccounts(config, accessToken) {
   return accounts.slice(0, 300);
 }
 
+
+async function getMetaPageAssets(config, accessToken) {
+  const client = createMetaClient(config, accessToken);
+  const assets = [];
+  let after;
+  for (let page = 0; page < 3; page += 1) {
+    const result = await client.get('/me/accounts', {
+      fields: 'id,name,category,instagram_business_account{id,username}',
+      limit: 100,
+      ...(after ? { after } : {}),
+    });
+    if (!Array.isArray(result?.data)) throw new Error('Meta Page response was invalid');
+    for (const item of result.data) {
+      if (typeof item.id !== 'string' || !/^\\d+$/.test(item.id) || typeof item.name !== 'string') continue;
+      assets.push({
+        providerAssetId: item.id,
+        assetType: 'page',
+        name: item.name.slice(0, 255),
+        metadata: { category: typeof item.category === 'string' ? item.category.slice(0, 128) : null },
+      });
+      const instagram = item.instagram_business_account;
+      if (instagram && typeof instagram.id === 'string' && /^\\d+$/.test(instagram.id)) {
+        assets.push({
+          providerAssetId: instagram.id,
+          assetType: 'instagram_account',
+          name: typeof instagram.username === 'string' && instagram.username
+            ? '@' + instagram.username.slice(0, 240)
+            : 'Instagram account',
+          metadata: { page_id: item.id },
+        });
+      }
+    }
+    after = result.paging?.cursors?.after;
+    if (!result.paging?.next || !after || assets.length >= 300) break;
+  }
+  return assets.slice(0, 300);
+}
+
 function normalizeMetaAccount(account) {
   return {
     providerAssetId: account.id,
@@ -340,6 +383,7 @@ module.exports = {
   inspectAccessToken,
   getMetaProfile,
   getMetaAdAccounts,
+  getMetaPageAssets,
   normalizeMetaAccount,
   buildFrontendResultUrl,
 };
