@@ -15,6 +15,7 @@ const {
   encryptAccessToken,
   decryptAccessToken,
   createAppSecretProof,
+  graphError,
   verifyMetaSignedRequest,
   buildMetaAuthorizationUrl,
   normalizeMetaAccount,
@@ -118,6 +119,43 @@ test('Meta Login for Business URL uses authorization code, config ID and opaque 
 test('Meta Graph requests use appsecret_proof HMAC-SHA256', () => {
   const expected = crypto.createHmac('sha256', 'app-secret').update('access-token').digest('hex');
   assert.equal(createAppSecretProof('access-token', 'app-secret'), expected);
+});
+
+test('Meta Graph errors preserve safe provider diagnostics without leaking authorization values', () => {
+  const error = graphError({
+    response: {
+      status: 400,
+      data: {
+        error: {
+          code: 1,
+          error_subcode: 123,
+          type: 'OAuthException',
+          message: 'Exchange failed code=private-code&client_secret=private-secret&access_token=private-token',
+          fbtrace_id: 'trace-example-123',
+        },
+      },
+    },
+  });
+  assert.equal(error.status, 502);
+  assert.equal(error.upstreamStatus, 400);
+  assert.equal(error.metaCode, 1);
+  assert.equal(error.metaSubcode, 123);
+  assert.equal(error.metaType, 'OAuthException');
+  assert.equal(error.fbtraceId, 'trace-example-123');
+  assert.match(error.metaMessage, /code=\[REDACTED\]/);
+  assert.match(error.metaMessage, /client_secret=\[REDACTED\]/);
+  assert.match(error.metaMessage, /access_token=\[REDACTED\]/);
+  assert.equal(error.metaMessage.includes('private-secret'), false);
+  assert.equal(error.metaMessage.includes('private-token'), false);
+  assert.equal(error.metaMessage.includes('private-code'), false);
+});
+
+test('Meta transport timeout errors are distinguishable from Graph API responses', () => {
+  const error = graphError({ code: 'ECONNABORTED' });
+  assert.equal(error.status, 502);
+  assert.equal(error.upstreamStatus, null);
+  assert.equal(error.transportCode, 'TIMEOUT');
+  assert.equal(error.metaCode, undefined);
 });
 
 test('Meta signed_request verification authenticates deauthorization and data-deletion callbacks', () => {
