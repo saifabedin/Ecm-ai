@@ -186,6 +186,7 @@ const ADDITIVE_COLUMNS = new Set([
   'brands.whatsapp_number',
   'brands.cal_link',
   'brands.onboarding_complete',
+  'oauth_states.browser_nonce_hash',
 ]);
 
 const REQUIRED_INDEXES = [
