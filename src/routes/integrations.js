@@ -1284,12 +1284,16 @@ router.put('/meta/assets', requireAdmin, async (req, res, next) => {
       return next(createError('META_ASSET_NOT_OWNED', 'One or more ad accounts do not belong to this connection', 403));
     }
 
-    for (const preference of account_preferences) {
-      if (preference.billing_owner === 'agency') {
-        await client.query('ROLLBACK');
-        return next(createError('AGENCY_ACCOUNT_NOT_VERIFIED',
-          'Agency billing is disabled until the separate agency connection and client assignment workflow is implemented', 403));
-      }
+    // Assets saved through a customer's OAuth connection are customer-owned.
+    // Agency-managed inventory must use the separate agency connection and
+    // explicit client approval flow; never relabel a customer token as agency-owned.
+    if (account_preferences.some(preference =>
+      preference.management_mode !== 'customer_managed' || preference.billing_owner !== 'customer'
+    )) {
+      await client.query('ROLLBACK');
+      return next(createError('AGENCY_ACCOUNT_REQUIRES_AGENCY_CONNECTION',
+        'Agency-managed ad accounts must be connected in the agency workspace and approved by the client. Customer-connected accounts remain customer-managed and customer-billed.',
+        403));
     }
 
     await client.query(
