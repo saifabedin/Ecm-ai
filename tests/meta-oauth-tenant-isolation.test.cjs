@@ -97,6 +97,26 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
     const assetsBodyA = await assetsA.json();
     assert.deepEqual(assetsBodyA.assets.map(asset => asset.provider_asset_id), ['act_10001']);
 
+    const mixedOwnershipPreference = await fetch(base + '/meta/assets', {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${tokenA}`,
+        'x-brand-id': brandA,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        connection_id: connectionA,
+        asset_ids: ['act_10001'],
+        account_preferences: [{
+          provider_asset_id: 'act_10001',
+          management_mode: 'agency_managed',
+          billing_owner: 'customer',
+        }],
+      }),
+    });
+    assert.equal(mixedOwnershipPreference.status, 403);
+    assert.equal((await mixedOwnershipPreference.json()).error_code, 'AGENCY_ACCOUNT_REQUIRES_AGENCY_CONNECTION');
+
     const preferenceSave = await fetch(base + '/meta/assets', {
       method: 'PUT',
       headers: {
