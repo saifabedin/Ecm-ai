@@ -7,6 +7,7 @@ const {
   META_COOKIE_NAME,
   META_REQUIRED_SCOPES,
   getMetaConfig,
+  getMetaStateCookieOptions,
   createOAuthState,
   hashOAuthState,
   safeStringEqual,
@@ -77,6 +78,15 @@ test('Meta OAuth configuration fails closed unless explicitly enabled and comple
   assert.equal(config.enabled, true);
   assert.equal(config.encryptionKey.length, 32);
   assert.equal(config.appSecret, 'server-secret');
+  assert.equal(config.secureCookie, true);
+  assert.deepEqual(getMetaStateCookieOptions(config, 600000), {
+    httpOnly: true, secure: true, sameSite: 'none',
+    path: '/api/integrations/meta/callback', maxAge: 600000,
+  });
+  assert.deepEqual(getMetaStateCookieOptions({ secureCookie: false }), {
+    httpOnly: true, secure: false, sameSite: 'lax',
+    path: '/api/integrations/meta/callback',
+  });
   assert.throws(() => getMetaConfig({ ...complete, OAUTH_TOKEN_ENCRYPTION_KEY: 'bad' }), /configuration is missing/);
   assert.throws(() => getMetaConfig({ ...complete, META_OAUTH_REDIRECT_URI: 'http://api.example.test/callback' }), /HTTPS/);
   assert.throws(() => getMetaConfig({ ...complete, META_GRAPH_API_VERSION: 'latest' }), /v27.0/);
