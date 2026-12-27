@@ -507,6 +507,107 @@ router.post('/meta/agency/workspace', requireAdmin, async (req, res, next) => {
   }
 });
 
+router.get('/meta/agency/status', requireAdmin, async (req, res, next) => {
+  try {
+    const result = await query(
+      `SELECT c.id, c.provider_user_id, c.provider_user_name, c.status,
+              c.granted_scopes, c.connected_at, c.token_expires_at, c.last_verified_at,
+              (SELECT COUNT(*)::int FROM agency_meta_ad_accounts a
+               WHERE a.agency_id = c.agency_id AND a.connection_id = c.id) AS verified_ad_accounts
+       FROM agency_meta_connections c
+       INNER JOIN agency_workspaces w ON w.agency_id = c.agency_id
+       WHERE w.owner_brand_id = $1 AND c.status IN ('connected', 'reauthorization_required')
+       ORDER BY c.connected_at DESC`,
+      [req.brand_id]
+    );
+    return res.json({ success: true, connections: result.rows });
+  } catch (error) {
+    if (error.code === '42P01') return next(createError('AGENCY_SCHEMA_NOT_READY', 'Agency schema is not installed yet', 503));
+    return next(createError('AGENCY_META_STATUS_FAILED', 'Agency Meta status could not be loaded', 500));
+  }
+});
+
+router.post('/meta/agency/complete', requireAdmin, async (req, res, next) => {
+  const { ticket, browser_nonce: browserNonce } = req.body || {};
+  if (typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{40,128}$/.test(ticket) ||
+      typeof browserNonce !== 'string' || !/^[a-f0-9]{64}$/i.test(browserNonce)) {
+    return next(createError('VALIDATION_ERROR', 'A valid one-time completion ticket and browser nonce are required', 400));
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const pendingResult = await client.query(
+      `SELECT * FROM agency_meta_oauth_pending
+       WHERE ticket_hash = $1 AND owner_brand_id = $2 AND user_id = $3
+         AND browser_nonce_hash = $4 AND consumed_at IS NULL AND expires_at > NOW()
+       FOR UPDATE`,
+      [hashOAuthState(ticket), req.brand_id, req.user.user_id, hashOAuthState(browserNonce)]
+    );
+    const pending = pendingResult.rows[0];
+    if (!pending) {
+      await client.query('ROLLBACK');
+      return next(createError('AGENCY_META_COMPLETION_NOT_FOUND',
+        'Agency Meta authorization is expired, already used or belongs to another browser session', 404));
+    }
+    const workspace = await client.query(
+      `SELECT agency_id FROM agency_workspaces
+       WHERE agency_id = $1 AND owner_brand_id = $2 AND status = 'active' FOR UPDATE`,
+      [pending.agency_id, req.brand_id]
+    );
+    if (!workspace.rows[0]) {
+      await client.query('ROLLBACK');
+      return next(createError('AGENCY_WORKSPACE_NOT_FOUND', 'Agency workspace is no longer active', 404));
+    }
+    const saved = await client.query(
+      `INSERT INTO agency_meta_connections
+       (agency_id, provider, provider_user_id, provider_user_name,
+        access_token_ciphertext, access_token_iv, access_token_tag,
+        token_expires_at, granted_scopes, status, connected_by_user_id, last_verified_at, revoked_at)
+       VALUES ($1, 'meta', $2, $3, $4, $5, $6, $7, $8, 'connected', $9, NOW(), NULL)
+       ON CONFLICT (agency_id, provider, provider_user_id)
+       DO UPDATE SET provider_user_name = EXCLUDED.provider_user_name,
+         access_token_ciphertext = EXCLUDED.access_token_ciphertext,
+         access_token_iv = EXCLUDED.access_token_iv,
+         access_token_tag = EXCLUDED.access_token_tag,
+         token_expires_at = EXCLUDED.token_expires_at,
+         granted_scopes = EXCLUDED.granted_scopes, status = 'connected',
+         connected_by_user_id = EXCLUDED.connected_by_user_id,
+         last_verified_at = NOW(), revoked_at = NULL, updated_at = NOW()
+       RETURNING id, agency_id, provider_user_id, provider_user_name, status, connected_at`,
+      [
+        pending.agency_id, pending.provider_user_id, pending.provider_user_name,
+        pending.access_token_ciphertext, pending.access_token_iv, pending.access_token_tag,
+        pending.token_expires_at, pending.granted_scopes, pending.user_id,
+      ]
+    );
+    await client.query(
+      'UPDATE agency_meta_oauth_pending SET consumed_at = NOW() WHERE id = $1 AND consumed_at IS NULL',
+      [pending.id]
+    );
+    const assets = Array.isArray(pending.assets) ? pending.assets : [];
+    await client.query(
+      `INSERT INTO agency_meta_audit_events
+       (agency_id, actor_user_id, event_type, outcome, metadata)
+       VALUES ($1, $2, 'agency_meta_connection_completed', 'success', $3::jsonb)`,
+      [pending.agency_id, pending.user_id, JSON.stringify({
+        connection_id: saved.rows[0].id, discovered_asset_count: assets.length,
+        ad_account_count: assets.filter(asset => asset.assetType === 'ad_account').length,
+      })]
+    );
+    await client.query('COMMIT');
+    return res.status(200).json({
+      success: true, connected: true, connection: saved.rows[0],
+      discovered_asset_count: assets.length,
+    });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (error.code === '42P01') return next(createError('AGENCY_SCHEMA_NOT_READY', 'Agency schema is not installed yet', 503));
+    return next(createError('AGENCY_META_COMPLETION_FAILED', 'Agency Meta connection could not be saved', 500));
+  } finally {
+    client.release();
+  }
+});
+
 router.post('/meta/agency/start', metaOAuthStartLimiter, requireAdmin, async (req, res, next) => {
   let config;
   try { config = getMetaConfig(); } catch {
