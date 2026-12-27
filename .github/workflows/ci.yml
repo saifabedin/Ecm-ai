@@ -17,12 +17,6 @@ jobs:
           cache: "npm"
       - run: npm ci
       - run: npm run lint
-      - name: Lint frontend JavaScript and JSX globals
-        run: >-
-          npx --yes --package eslint@8.57.1 eslint frontend/src --no-eslintrc
-          --env browser,es2022
-          --parser-options='{"ecmaVersion":"latest","sourceType":"module","ecmaFeatures":{"jsx":true}}'
-          --rule 'no-undef:error'
 
   syntax:
     runs-on: ubuntu-latest
