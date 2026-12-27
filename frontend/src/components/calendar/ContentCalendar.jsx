@@ -79,7 +79,7 @@ export default function ContentCalendar() {
   /* ─── State ─── */
   const [currentYear, setCurrentYear] = useState(today.getFullYear())
   const [currentMonth, setCurrentMonth] = useState(today.getMonth())
-  const [scheduledPosts, setScheduledPosts] = useState([])
+  const [scheduledPosts] = useState([])
   const [drafts, setDrafts] = useState([])
   const [modalOpen, setModalOpen] = useState(false)
   const [selectedDate, setSelectedDate] = useState(null)
