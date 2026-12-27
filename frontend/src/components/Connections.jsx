@@ -34,20 +34,23 @@ export default function Connections() {
   const [agencyBusy, setAgencyBusy] = useState(false)
   const [agencySelectedAccount, setAgencySelectedAccount] = useState('')
   const [agencySelectedClient, setAgencySelectedClient] = useState('')
+  const [clientAgencyRequests, setClientAgencyRequests] = useState([])
 
   async function loadAgencyStatus() {
     setAgencyLoading(true)
     try {
-      const [workspace, status, assignments, clients] = await Promise.all([
+      const [workspace, status, assignments, clients, clientRequests] = await Promise.all([
         apiFetch('/api/integrations/meta/agency/workspace'),
         apiFetch('/api/integrations/meta/agency/status'),
         apiFetch('/api/integrations/meta/agency/assignments'),
         apiFetch('/api/integrations/meta/agency/clients'),
+        apiFetch('/api/integrations/meta/agency/client-assignments'),
       ])
       setAgencyWorkspace(workspace.workspace || null)
       setAgencyConnections(status.connections || [])
       setAgencyAssignments(assignments.assignments || [])
       setAgencyClients(clients.clients || [])
+      setClientAgencyRequests(clientRequests.assignments || [])
     } catch (error) {
       // A missing agency schema is surfaced as a useful setup message; customer
       // Meta connections continue to load independently.
@@ -130,6 +133,14 @@ export default function Connections() {
       await loadAgencyStatus()
     } catch (error) { setNotice(error.message || 'Agency account assignment failed.') }
     finally { setAgencyBusy(false) }
+  }
+
+  async function acceptAgencyRequest(assignmentId) {
+    try {
+      await apiFetch(`/api/integrations/meta/agency/client-assignments/${encodeURIComponent(assignmentId)}/accept`, { method: 'POST' })
+      setNotice('Agency ad-account access approved for this workspace.')
+      await loadAgencyStatus()
+    } catch (error) { setNotice(error.message || 'Agency access request could not be approved.') }
   }
 
   async function revokeAgencyAssignment(assignmentId) {
@@ -372,6 +383,20 @@ export default function Connections() {
             <button type="button" onClick={() => setNotice('')} aria-label="Dismiss notification">×</button>
           </div>
         </div>
+      )}
+
+      {clientAgencyRequests.length > 0 && (
+        <section className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-amber-200 dark:border-amber-900 shadow-sm space-y-3">
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Agency access requests</h2>
+          <p className="text-sm text-gray-500 dark:text-gray-400">A client workspace admin must approve an agency ad-account assignment before that agency can serve ads or read campaign data for this workspace.</p>
+          {clientAgencyRequests.map(request => (
+            <div key={request.assignment_id} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-gray-200 dark:border-gray-700 p-3">
+              <div><p className="font-medium text-sm">{request.agency_name}</p><p className="text-xs text-gray-500">{request.ad_account_name} · {request.provider_asset_id} · {request.status}</p></div>
+              {request.status === 'pending' && <button type="button" onClick={() => acceptAgencyRequest(request.assignment_id)} className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white">Approve access</button>}
+              {request.status === 'active' && <span className="text-xs text-green-700">Approved</span>}
+            </div>
+          ))}
+        </section>
       )}
 
       <section className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-100 dark:border-gray-700 shadow-sm space-y-4">
