@@ -171,9 +171,11 @@ export default function Autopilot() {
               <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${
                 jobResult.status === 'done'
                   ? 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400'
-                  : 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-400'
+                  : jobResult.status === 'failed'
+                    ? 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-400'
+                    : 'bg-gray-100 text-gray-600 dark:bg-white/10 dark:text-gray-300'
               }`}>
-                {jobResult.state === 'completed' ? <CheckCircle2 size={11} /> : <AlertCircle size={11} />}
+                {jobResult.status === 'done' ? <CheckCircle2 size={11} /> : jobResult.status === 'failed' ? <AlertCircle size={11} /> : <Clock size={11} />}
                 {jobResult.status}
               </span>
             )}
