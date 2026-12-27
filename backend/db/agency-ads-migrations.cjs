@@ -164,7 +164,7 @@ const steps = [
     name: 'grant agency Meta tables to runtime role',
     sql: `DO $agency$ BEGIN
       IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ecm_ai_runtime') THEN
-        EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.agency_workspaces, public.agency_meta_connections, public.agency_meta_ad_accounts, public.agency_ad_account_assignments, public.agency_meta_audit_events TO ecm_ai_runtime';
+        EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.agency_workspaces, public.agency_meta_connections, public.agency_meta_ad_accounts, public.agency_ad_account_assignments, public.agency_meta_audit_events, public.agency_meta_oauth_states, public.agency_meta_oauth_pending TO ecm_ai_runtime';
       END IF;
     END $agency$`,
   },
