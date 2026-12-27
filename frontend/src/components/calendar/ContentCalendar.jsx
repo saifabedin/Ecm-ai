@@ -586,6 +586,7 @@ useEffect(() => {
                   Close
                 </button>
                 <button
+                  disabled
                   onClick={() => {
                     setDetailDraft(null);
                     setSelectedDate(todayKey);
