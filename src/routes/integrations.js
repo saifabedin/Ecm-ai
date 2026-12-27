@@ -322,7 +322,6 @@ router.get('/meta/callback', async (req, res) => {
     }).catch(() => {});
     const reason = error.code === 'META_REQUIRED_PERMISSIONS_MISSING' ? 'permissions_missing' : 'connection_failed';
     return redirectFrontend(res, config, 'error', reason);
-  } finally {
   }
 });
 
