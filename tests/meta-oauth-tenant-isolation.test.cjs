@@ -109,7 +109,7 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
         asset_ids: ['act_10001'],
         account_preferences: [{
           provider_asset_id: 'act_10001',
-          management_mode: 'agency_managed',
+          management_mode: 'customer_managed',
           billing_owner: 'customer',
         }],
       }),
@@ -121,7 +121,7 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
       [brandA, 'act_10001']
     );
     assert.deepEqual(preferenceRow.rows[0], {
-      management_mode: 'agency_managed',
+      management_mode: 'customer_managed',
       billing_owner: 'customer',
     });
     const preferenceAudit = await client.query(
@@ -134,7 +134,7 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
     assert.equal(preferenceAudit.rows[0].outcome, 'success');
     assert.equal(preferenceAudit.rows[0].metadata.connection_id, connectionA);
     assert.deepEqual(preferenceAudit.rows[0].metadata.preferences, [{
-      provider_asset_id: 'act_10001', management_mode: 'agency_managed', billing_owner: 'customer',
+      provider_asset_id: 'act_10001', management_mode: 'customer_managed', billing_owner: 'customer',
     }]);
 
     const unverifiedAgencyBilling = await fetch(base + '/meta/assets', {
