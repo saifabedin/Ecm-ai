@@ -283,7 +283,7 @@ router.get('/meta/callback', async (req, res) => {
       // owned_ad_accounts edge are eligible for agency inventory.
       const businessIds = [...new Set(accounts
         .map(account => account.business?.id)
-        .filter(value => typeof value === 'string' && /^\\d+$/.test(value)))];
+        .filter(value => typeof value === 'string' && /^\d+$/.test(value)))];
       const verifiedOwnedIds = new Set();
       for (const businessId of businessIds) {
         const ownedIds = await getBusinessOwnedAdAccounts(config, longToken.access_token, businessId);
@@ -697,7 +697,7 @@ router.post('/meta/agency/complete', requireAdmin, async (req, res, next) => {
     const verifiedAccounts = assets.filter(asset =>
       asset && asset.assetType === 'ad_account' &&
       asset.metadata?.agency_ownership_verified === true &&
-      typeof asset.providerAssetId === 'string' && /^act_\\d+$/.test(asset.providerAssetId) &&
+      typeof asset.providerAssetId === 'string' && /^act_\d+$/.test(asset.providerAssetId) &&
       typeof asset.metadata?.business_id === 'string' && /^\\d+$/.test(asset.metadata.business_id)
     );
     for (const asset of verifiedAccounts) {
