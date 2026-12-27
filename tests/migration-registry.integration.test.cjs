@@ -148,7 +148,7 @@ test('agency Meta schema migration is registered, constrained and idempotent', {
       steps: agencyAdsForwardSteps,
     };
     const forward = await runMigrationRegistry(client, [migration, forwardMigration]);
-    assert.deepEqual(forward, { applied: [], skipped: [2] },
+    assert.deepEqual(forward, { applied: [], skipped: [1, 2] },
       'the full application migration must have registered agency assignment v2 already');
     const assignmentIndex = await client.query(
       `SELECT indexdef FROM pg_indexes
@@ -157,7 +157,7 @@ test('agency Meta schema migration is registered, constrained and idempotent', {
     assert.equal(assignmentIndex.rowCount, 1);
     assert.match(assignmentIndex.rows[0].indexdef, /status IN \('pending', 'active'\)/);
     const forwardAgain = await runMigrationRegistry(client, [migration, forwardMigration]);
-    assert.deepEqual(forwardAgain, { applied: [], skipped: [2] });
+    assert.deepEqual(forwardAgain, { applied: [], skipped: [1, 2] });
   } finally {
     client.release();
     await pool.end();
