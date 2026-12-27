@@ -28,8 +28,8 @@ export default function VideoGenerator({ inputs, prompt }) {
   const pollJobStatus = async (jobId, maxAttempts = 120, intervalMs = 3000) => {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const status = await apiFetch(`/api/jobs/${jobId}`)
-      if (status.state === 'completed') return status
-      if (status.state === 'failed') throw new Error(status.failedReason || 'Job failed')
+      if (status.status === 'done') return status
+      if (status.status === 'failed') throw new Error(status.error || 'Video generation job failed')
       setProgress(`Rendering... (${Math.round((attempt / maxAttempts) * 100)}%)`)
       await new Promise((r) => setTimeout(r, intervalMs))
     }
@@ -51,12 +51,13 @@ export default function VideoGenerator({ inputs, prompt }) {
         tone: inputs.tone,
         avatarImage: inputs.avatarImage || null,
       }
-      const queued = await apiFetch('/api/orchestrator', {
+      const queued = await apiFetch('/api/engines/video-generation/run', {
         method: 'POST',
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ input: payload, options: {} }),
       })
+      if (!queued.job_id) throw new Error('The video engine did not return a job ID.')
       setProgress('Processing video (1-3 min)...')
-      const result = await pollJobStatus(queued.jobId)
+      const result = await pollJobStatus(queued.job_id)
       if (result?.result?.data?.video_url) {
         setVideoUrl(result.result.data.video_url)
         setProgress('')
