@@ -504,21 +504,19 @@ router.get('/meta/status', async (req, res, next) => {
         });
       }
     }
-    const metaConfig = metaConfigOrNull();
-    const agencyOwnedAccountCount = metaConfig?.agencyBusinessId
-      ? assetsRows.filter(asset =>
-          asset.asset_type === 'ad_account' &&
-          asset.metadata?.business_id === metaConfig.agencyBusinessId
-        ).length
-      : 0;
+    // Agency billing is intentionally unavailable until a separately
+    // authenticated agency connection and client assignment workflow exists.
+    // A client OAuth token seeing an agency-owned asset is not sufficient
+    // proof of agency-level authorization or billing control.
+    const agencyBillingAvailable = false;
     return res.json({
       success: true,
       enabled: Boolean(metaConfig),
       // A configured Business ID alone is not proof that the agency owns an
       // accessible ad account. Only expose agency billing when Meta asset
       // discovery returned at least one account owned by that Business.
-      agency_billing_available: agencyOwnedAccountCount > 0,
-      agency_owned_account_count: agencyOwnedAccountCount,
+      agency_billing_available: agencyBillingAvailable,
+      agency_owned_account_count: 0,
       connections,
     });
   } catch {
@@ -581,17 +579,11 @@ router.put('/meta/assets', requireAdmin, async (req, res, next) => {
       return next(createError('META_ASSET_NOT_OWNED', 'One or more ad accounts do not belong to this connection', 403));
     }
 
-    const config = metaConfigOrNull();
-    const accountsById = new Map(found.rows.map(row => [row.provider_asset_id, row]));
     for (const preference of account_preferences) {
       if (preference.billing_owner === 'agency') {
-        const businessId = accountsById.get(preference.provider_asset_id)?.metadata?.business_id;
-        if (!config?.agencyBusinessId || businessId !== config.agencyBusinessId ||
-            preference.management_mode !== 'agency_managed') {
-          await client.query('ROLLBACK');
-          return next(createError('AGENCY_ACCOUNT_NOT_VERIFIED',
-            'Agency-paid campaigns require a dedicated ad account owned by the configured agency Business Portfolio', 403));
-        }
+        await client.query('ROLLBACK');
+        return next(createError('AGENCY_ACCOUNT_NOT_VERIFIED',
+          'Agency billing is disabled until the separate agency connection and client assignment workflow is implemented', 403));
       }
     }
 
@@ -607,7 +599,7 @@ router.put('/meta/assets', requireAdmin, async (req, res, next) => {
       [req.brand_id, connection_id, asset_ids]
     );
     for (const preference of account_preferences) {
-      const agencyBusinessId = preference.billing_owner === 'agency' ? config.agencyBusinessId : null;
+      const agencyBusinessId = null;
       await client.query(
         `INSERT INTO oauth_ad_account_preferences
           (brand_id, connection_id, provider_asset_id, management_mode, billing_owner,
