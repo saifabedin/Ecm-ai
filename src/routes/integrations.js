@@ -815,6 +815,16 @@ router.post('/meta/agency/client-assignments/:assignmentId/accept', requireAdmin
       `UPDATE agency_ad_account_assignments
        SET status = 'active', verified_at = NOW(), revoked_at = NULL, updated_at = NOW()
        WHERE id = $1 AND client_brand_id = $2 AND status = 'pending'
+         AND EXISTS (
+           SELECT 1 FROM agency_meta_ad_accounts a
+           JOIN agency_meta_connections c
+             ON c.id = a.connection_id AND c.agency_id = a.agency_id
+           JOIN agency_workspaces w ON w.agency_id = a.agency_id
+           WHERE a.id = agency_ad_account_assignments.agency_ad_account_id
+             AND a.agency_id = agency_ad_account_assignments.agency_id
+             AND a.ownership_verified_at IS NOT NULL
+             AND c.status = 'connected' AND w.status = 'active'
+         )
        RETURNING id, agency_id, agency_ad_account_id, client_brand_id`,
       [assignmentId, req.brand_id]
     );
