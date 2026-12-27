@@ -1,4 +1,4 @@
-const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
+const rateLimit = require('express-rate-limit');
 
 const windowMs = parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000', 10); // 15 min
 const max = parseInt(process.env.RATE_LIMIT_MAX || '100', 10);
@@ -11,8 +11,8 @@ const shouldSkipGlobalRateLimit = (req) => (
 // proxy-validated req.ip; never trust caller-supplied CF-Connecting-IP or
 // X-Brand-ID headers as an unauthenticated rate-limit identity.
 const getClientIp = (req) => req.ip || req.socket?.remoteAddress || 'unknown';
-const getGlobalRateLimitKey = (req) => ipKeyGenerator(getClientIp(req));
-const getEngineRateLimitKey = (req) => req.brand_id || ipKeyGenerator(getClientIp(req));
+const getGlobalRateLimitKey = (req) => getClientIp(req);
+const getEngineRateLimitKey = (req) => req.brand_id ? 'brand:' + req.brand_id : 'unscoped';
 
 const globalRateLimiter = rateLimit({
   // Platform health probes and authenticated internal callbacks have dedicated handling.
@@ -21,7 +21,6 @@ const globalRateLimiter = rateLimit({
   max,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: getGlobalRateLimitKey,
   handler: (_req, res) => {
     res.status(429).json({
       success: false,
@@ -66,7 +65,6 @@ const callbackRateLimiter = rateLimit({
 const authRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
-  keyGenerator: getClientIp,
   standardHeaders: true,
   legacyHeaders: false,
   handler: (_req, res) => res.status(429).json({
