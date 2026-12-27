@@ -318,7 +318,7 @@ async function getMetaAdAccounts(config, accessToken) {
 
 
 async function getBusinessOwnedAdAccounts(config, accessToken, businessId) {
-  if (typeof businessId !== 'string' || !/^\\d+$/.test(businessId)) {
+  if (typeof businessId !== 'string' || !/^\d+$/.test(businessId)) {
     throw new Error('A verified Meta Business ID is required');
   }
   const client = createMetaClient(config, accessToken);
@@ -332,7 +332,7 @@ async function getBusinessOwnedAdAccounts(config, accessToken, businessId) {
     });
     if (!Array.isArray(result?.data)) throw new Error('Meta owned ad-account response was invalid');
     for (const account of result.data) {
-      if (typeof account.id === 'string' && /^act_\\d+$/.test(account.id)) owned.add(account.id);
+      if (typeof account.id === 'string' && /^act_\d+$/.test(account.id)) owned.add(account.id);
     }
     after = result.paging?.cursors?.after;
     if (!result.paging?.next || !after || owned.size >= 300) break;
