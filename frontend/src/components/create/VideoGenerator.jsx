@@ -14,7 +14,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react'
-import { apiFetch } from '../../utils/api'
+import { startEngineJob, waitForEngineJob } from '../../utils/engineJobs'
 
 export default function VideoGenerator({ inputs, prompt }) {
   const [videoUrl, setVideoUrl] = useState(null)
@@ -25,16 +25,7 @@ export default function VideoGenerator({ inputs, prompt }) {
   const [copied, setCopied] = useState(false)
   const videoRef = useRef(null)
 
-  const pollJobStatus = async (jobId, maxAttempts = 120, intervalMs = 3000) => {
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const status = await apiFetch('/api/engines/video-generation/status/' + encodeURIComponent(jobId))
-      if (status.status === 'done') return status
-      if (status.status === 'failed') throw new Error(status.error || 'Video generation job failed')
-      setProgress(`Rendering... (${Math.round((attempt / maxAttempts) * 100)}%)`)
-      await new Promise((r) => setTimeout(r, intervalMs))
-    }
-    throw new Error('Job timed out')
-  }
+
 
   const handleGenerateVideo = useCallback(async () => {
     setIsGenerating(true)
@@ -51,13 +42,13 @@ export default function VideoGenerator({ inputs, prompt }) {
         tone: inputs.tone,
         avatarImage: inputs.avatarImage || null,
       }
-      const queued = await apiFetch('/api/engines/video-generation/run', {
-        method: 'POST',
-        body: JSON.stringify({ input: payload, options: {} }),
-      })
-      if (!queued.job_id) throw new Error('The video engine did not return a job ID.')
+      const queued = await startEngineJob('video-generation', payload)
       setProgress('Processing video (1-3 min)...')
-      const result = await pollJobStatus(queued.job_id)
+      const result = await waitForEngineJob('video-generation', queued.job_id, {
+        maxAttempts: 120,
+        intervalMs: 3000,
+        onProgress: (_job, attempt) => setProgress('Rendering... (' + Math.round((attempt / 120) * 100) + '%)'),
+      })
       if (result?.result?.data?.video_url) {
         setVideoUrl(result.result.data.video_url)
         setProgress('')
