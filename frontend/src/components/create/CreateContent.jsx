@@ -53,7 +53,6 @@ export default function CreateContent() {
     try {
       const result = await apiFetch('/api/content/drafts?limit=100')
       setDrafts(Array.isArray(result.drafts) ? result.drafts : [])
-      setDraftNotice('')
     } catch (error) {
       setDraftNotice(error.message || 'Saved drafts could not be loaded.')
     }
@@ -248,8 +247,8 @@ const handleSaveDraft = useCallback(async () => {
       setDraftTitle('')
       setGeneratedContent(null)
       setCaption('')
-      setDraftNotice('Draft deleted.')
       await loadDrafts()
+      setDraftNotice('Draft deleted.')
     } catch (error) {
       setDraftNotice(error.message || 'Draft could not be deleted.')
     } finally {
