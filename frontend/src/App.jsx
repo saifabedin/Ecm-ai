@@ -42,6 +42,8 @@ import ProtectedRoute from './components/auth/ProtectedRoute'
 import { ThemeProvider } from './context/ThemeContext'
 import { AuthProvider } from './context/AuthContext'
 import { SidebarProvider, useSidebar } from './context/SidebarContext'
+import FeatureUnavailable from './components/FeatureUnavailable'
+import { isFeatureAvailable } from './config/featureAvailability.js'
 
 /**
  * Layout component that manages the shared UI elements (Sidebar, Header) 
@@ -70,6 +72,10 @@ function Layout({ children }) {
       </main>
     </div>
   )
+}
+
+function FeatureGate({ path, children }) {
+  return isFeatureAvailable(path) ? children : <FeatureUnavailable path={path} />
 }
 
 function App() {
