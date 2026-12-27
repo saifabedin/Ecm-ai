@@ -19,9 +19,9 @@ The connector is feature-gated by `META_OAUTH_ENABLED=false`. It remains disable
 
 ## Security controls
 
-- Provider tokens never reach the browser or Activepieces.
+- Provider tokens never reach the browser or Activepieces. Pending tokens are encrypted at rest and are not promoted to a connection until the original browser proves possession of its nonce.
 - Tokens are encrypted at rest with AES-256-GCM using a dedicated 32-byte key (`OAUTH_TOKEN_ENCRYPTION_KEY`, 64 hex characters).
-- OAuth state is random, one-time, hashed in PostgreSQL, expires after 10 minutes, and is bound to the initiating tenant and user.
+- OAuth state is random, one-time, hashed in PostgreSQL, expires after 10 minutes, and is bound to the initiating tenant/user plus a browser-held nonce hash. The pending completion ticket is one-time and expires after 10 minutes.
 - Callback URL and dashboard origin are explicit configuration; production requires HTTPS and an allowlisted dashboard origin.
 - Meta API calls use a server-generated `appsecret_proof`, fixed HTTPS Graph API host, pinned API version, bounded response size and timeout, and no redirects.
 - Database rows and every asset query are tenant-scoped by the verified JWT brand. A composite foreign key ties each asset to the same-brand connection.
