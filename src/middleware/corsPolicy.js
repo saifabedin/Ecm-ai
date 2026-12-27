@@ -15,6 +15,7 @@ function createCorsOptions(env = process.env) {
   const configuredOrigins = new Set(
     [
       normalizeOrigin(env.FRONTEND_URL),
+      normalizeOrigin(env.OAUTH_FRONTEND_URL),
       ...(typeof env.ALLOWED_ORIGINS === 'string' ? env.ALLOWED_ORIGINS.split(',').map(normalizeOrigin) : []),
     ].filter(Boolean)
   );
