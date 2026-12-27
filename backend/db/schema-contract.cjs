@@ -220,6 +220,7 @@ const REQUIRED_CONSTRAINTS = [
   { table: 'oauth_ad_account_preferences', name: 'oauth_ad_account_preferences_connection_brand_fk' },
   { table: 'oauth_ad_account_preferences', name: 'oauth_ad_account_preferences_asset_fk' },
   { table: 'oauth_ad_account_preferences', name: 'oauth_ad_account_preferences_tenant_account_unique' },
+  { table: 'oauth_ad_account_preferences', name: 'oauth_ad_account_preferences_provider_asset_unique' },
   { table: 'oauth_ad_account_preferences', name: 'oauth_ad_account_preferences_agency_billing_check' },
  ];
 
