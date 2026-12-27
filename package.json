@@ -5,10 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "start:worker": "node backend/queues/worker.cjs",
-    "start:mcp": "node backend/mcp/server.cjs",
     "dev": "node --watch server.js",
-    "dev:worker": "node --watch backend/queues/worker.cjs",
     "migrate": "node src/database/migrate.js",
     "db:verify-schema": "node src/database/verify-schema.js",
     "migrate:saas": "node backend/db/migrate-saas.cjs",
@@ -22,7 +19,6 @@
     "health": "curl -fsS http://localhost:${PORT:-4000}/health",
     "deploy": "bash scripts/deploy.sh",
     "db:studio": "echo 'DB studio: psql $DATABASE_URL'",
-    "providers:health": "curl -fsS http://localhost:${PORT:-4000}/api/providers/health",
     "docker:build": "docker compose build",
     "docker:up": "docker compose up -d",
     "docker:down": "docker compose down",
