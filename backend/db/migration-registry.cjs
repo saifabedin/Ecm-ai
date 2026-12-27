@@ -27,6 +27,15 @@ function validateMigrationList(migrations) {
     if (typeof family !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(family)) {
       throw new TypeError('Migration family must be a lowercase identifier');
     }
+    if (migration.acceptedHistoricalChecksums !== undefined) {
+      const accepted = migration.acceptedHistoricalChecksums;
+      if (!Array.isArray(accepted) || accepted.some(value => typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value))) {
+        throw new TypeError('Accepted historical migration checksums must be SHA-256 hex strings');
+      }
+      if (accepted.length && typeof migration.verifyHistoricalState !== 'function') {
+        throw new TypeError('Accepted historical checksums require a schema verification callback');
+      }
+    }
     if (!versionsByFamily.has(family)) versionsByFamily.set(family, new Set());
     const versions = versionsByFamily.get(family);
     if (versions.has(migration.version)) {
@@ -89,11 +98,19 @@ async function runMigrationRegistry(client, migrations, onStep = () => {}) {
 
       if (existing.rows.length) {
         const row = existing.rows[0];
-        if (row.name !== migration.name || row.checksum.trim() !== checksum) {
+        const storedChecksum = row.checksum.trim();
+        const checksumMatches = storedChecksum === checksum;
+        const acceptedHistoricalChecksum = !checksumMatches &&
+          Array.isArray(migration.acceptedHistoricalChecksums) &&
+          migration.acceptedHistoricalChecksums.includes(storedChecksum);
+        if (row.name !== migration.name || (!checksumMatches && !acceptedHistoricalChecksum)) {
           throw new Error(
             'Migration drift detected in family ' + (migration.family || 'default') + ' at version ' + migration.version +
             '; add a new version instead of editing an applied migration.',
           );
+        }
+        if (acceptedHistoricalChecksum) {
+          await migration.verifyHistoricalState(client, row);
         }
         await client.query('COMMIT');
         skipped.push(migration.version);
