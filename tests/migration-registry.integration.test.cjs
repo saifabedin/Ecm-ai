@@ -61,6 +61,8 @@ test('active UUID-brand migration is registered with a stable checksum and is id
     client.release();
     await pool.end();
   }
+});
+
 test('agency Meta schema migration is registered, constrained and idempotent', {
   skip: !getDisposableCiDatabaseUrl() ? 'requires the isolated CI ecm_test PostgreSQL service' : false,
 }, async () => {
@@ -117,4 +119,3 @@ test('agency Meta schema migration is registered, constrained and idempotent', {
   }
 });
 
-});
