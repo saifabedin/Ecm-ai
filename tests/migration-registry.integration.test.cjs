@@ -93,6 +93,8 @@ test('agency Meta schema migration is registered, constrained and idempotent', {
       [[
         'agency_workspaces',
         'agency_meta_connections',
+        'agency_meta_oauth_states',
+        'agency_meta_oauth_pending',
         'agency_meta_ad_accounts',
         'agency_ad_account_assignments',
         'agency_meta_audit_events',
