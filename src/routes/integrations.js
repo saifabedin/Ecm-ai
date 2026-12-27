@@ -583,6 +583,49 @@ router.get('/meta/agency/status', requireAdmin, async (req, res, next) => {
   }
 });
 
+router.delete('/meta/agency/connections/:connectionId', requireAdmin, async (req, res, next) => {
+  const connectionId = req.params.connectionId;
+  if (typeof connectionId !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(connectionId)) {
+    return next(createError('VALIDATION_ERROR', 'A valid agency connection ID is required', 400));
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const connection = await client.query(
+      `SELECT c.id, c.agency_id FROM agency_meta_connections c
+       INNER JOIN agency_workspaces w ON w.agency_id = c.agency_id
+       WHERE c.id = $1 AND w.owner_brand_id = $2
+       FOR UPDATE OF c`,
+      [connectionId, req.brand_id]
+    );
+    if (!connection.rows[0]) {
+      await client.query('ROLLBACK');
+      return next(createError('AGENCY_META_CONNECTION_NOT_FOUND', 'Agency Meta connection was not found', 404));
+    }
+    const agencyId = connection.rows[0].agency_id;
+    await client.query(
+      `INSERT INTO agency_meta_audit_events
+       (agency_id, actor_user_id, event_type, outcome, metadata)
+       VALUES ($1, $2, 'agency_meta_connection_disconnected', 'revoked', $3::jsonb)`,
+      [agencyId, req.user.user_id, JSON.stringify({
+        connection_id: connectionId, local_credentials_deleted: true,
+        note: 'Remove ECM-AI from Meta Business Integrations to revoke the provider grant.',
+      })]
+    );
+    await client.query('DELETE FROM agency_meta_connections WHERE id = $1 AND agency_id = $2', [connectionId, agencyId]);
+    await client.query('COMMIT');
+    return res.json({ success: true, disconnected: true, local_credentials_deleted: true,
+      provider_consent_revocation_required: true });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (error.code === '42P01') return next(createError('AGENCY_SCHEMA_NOT_READY', 'Agency schema is not installed yet', 503));
+    return next(createError('AGENCY_META_DISCONNECT_FAILED', 'Agency Meta connection could not be disconnected', 500));
+  } finally {
+    client.release();
+  }
+});
+
 router.post('/meta/agency/complete', requireAdmin, async (req, res, next) => {
   const { ticket, browser_nonce: browserNonce } = req.body || {};
   if (typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{40,128}$/.test(ticket) ||
