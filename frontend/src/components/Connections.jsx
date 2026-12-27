@@ -367,10 +367,10 @@ export default function Connections() {
             value={whatsapp}
             onChange={e => setWhatsapp(e.target.value)}
           />
-          <p className="text-xs text-gray-400 mt-1">Your AI receptionist answers on this number</p>
+          <p className="text-xs text-gray-400 mt-1">Number is saved as workspace information; WhatsApp messaging is not connected yet.</p>
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Cal.com Booking Link</label>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Cal.com Booking Link (saved only)</label>
           <input
             className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-4 py-2 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             placeholder="https://cal.com/your-name"
