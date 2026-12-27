@@ -417,13 +417,14 @@ test('agency workspace provisioning is admin-only, tenant-scoped and idempotent'
         provider_user_id, provider_user_name, access_token_ciphertext, access_token_iv,
         access_token_tag, granted_scopes, assets, expires_at)
        VALUES ($1, $2, $3, $4, $5, 'agency-meta-user', 'Agency Meta User',
-         $6, $7, $8, ARRAY['ads_read','business_management'], $[
-         {"assetType":"ad_account","providerAssetId":"act_123456789","name":"Verified Agency Account","metadata":{"business_id":"123456789","agency_ownership_verified":true}},
-         {"assetType":"ad_account","providerAssetId":"act_987654321","name":"Unverified Client Account","metadata":{"business_id":"987654321","agency_ownership_verified":false}}
-       ]$::jsonb,
+         $6, $7, $8, ARRAY['ads_read','business_management'], $9::jsonb,
          NOW() + INTERVAL '10 minutes')`,
       [ticketHash, workspaceId, brandA, userA, nonceHash,
-        Buffer.from('encrypted-token'), crypto.randomBytes(12), crypto.randomBytes(16)]
+        Buffer.from('encrypted-token'), crypto.randomBytes(12), crypto.randomBytes(16),
+        JSON.stringify([
+          { assetType: 'ad_account', providerAssetId: 'act_123456789', name: 'Verified Agency Account', metadata: { business_id: '123456789', agency_ownership_verified: true } },
+          { assetType: 'ad_account', providerAssetId: 'act_987654321', name: 'Unverified Client Account', metadata: { business_id: '987654321', agency_ownership_verified: false } },
+        ])]
     );
 
     const wrongBrowser = await fetch(base.replace('/workspace', '/complete'), {
