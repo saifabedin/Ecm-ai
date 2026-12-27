@@ -89,6 +89,10 @@ jobs:
           node-version: "22"
           cache: "npm"
       - run: npm ci
+      - name: Enforce backend dependency security gate
+        run: |
+          npm audit --audit-level=high
+          npm audit --omit=dev --audit-level=high
       - name: Audit backend dependencies
         run: |
           npm audit --json > backend-npm-audit.json || true
@@ -104,6 +108,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - run: cd frontend && npm ci && npm run build
+      - name: Enforce frontend dependency security gate
+        working-directory: frontend
+        run: npm audit --audit-level=high
       - name: Audit frontend dependencies
         working-directory: frontend
         run: |
