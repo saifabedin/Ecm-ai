@@ -360,7 +360,31 @@ async function migrate() {
           }
         },
       },
-      { family: 'zzz-oauth-browser-binding', version: 1, name: 'browser-bound-oauth-completion-handoff', steps: oauthBrowserBindingSteps },
+      {
+        family: 'zzz-oauth-browser-binding',
+        version: 1,
+        name: 'browser-bound-oauth-completion-handoff',
+        steps: oauthBrowserBindingSteps,
+        // The original staging handoff schema is present; accept only its exact
+        // recorded checksum after verifying the column, table, and expiry index.
+        acceptedHistoricalChecksums: [
+          'cad98da87a847012d34988522b95b47712a76966045df240f45cc242948af1e3',
+        ],
+        verifyHistoricalState: async (dbClient) => {
+          const verified = await dbClient.query(
+            `SELECT
+               EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = 'public' AND table_name = 'oauth_states'
+                   AND column_name = 'browser_nonce_hash') AS browser_nonce_hash,
+               to_regclass('public.oauth_pending_connections') IS NOT NULL AS pending_table,
+               to_regclass('public.idx_oauth_pending_connections_expiry') IS NOT NULL AS expiry_index`,
+          );
+          const state = verified.rows[0];
+          if (!state?.browser_nonce_hash || !state?.pending_table || !state?.expiry_index) {
+            throw new Error('Historical browser-bound OAuth handoff schema is incomplete');
+          }
+        },
+      },
       { family: 'zzzz-content-workflows', version: 1, name: 'tenant-scoped-content-drafts', steps: contentWorkflowSteps },
       { family: 'zzzzz-agency-ads', version: 1, name: 'isolated-agency-meta-connections-and-client-assignments', steps: agencyAdsSteps },
       { family: 'zzzzz-agency-ads', version: 2, name: 'prevent-concurrent-pending-agency-ad-account-assignments', steps: agencyAdsForwardSteps },
