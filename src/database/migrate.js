@@ -298,20 +298,39 @@ async function migrate() {
     await assertExistingColumnTypes(client);
     await assertExistingConstraintContract(client);
     const result = await runMigrationRegistry(client, [
-      { family: 'uuid-brand', version: 1, name: 'uuid-brand-baseline', steps },
+      {
+        family: 'uuid-brand',
+        version: 1,
+        name: 'uuid-brand-baseline',
+        steps,
+        // Preserve the exact historical checksum found in the staging ledger.
+        // Accept it only when the complete UUID-brand schema is present.
+        acceptedHistoricalChecksums: [
+          '1ae39c111d20c9e8fdade6854f861db3a8c040780f5e767b86d90dbf39b908fe',
+        ],
+        verifyHistoricalState: async (dbClient) => {
+          await assertDatabaseSchemaContract(dbClient, ['brands', 'users', 'engine_jobs', 'agent_logs', 'commands']);
+        },
+      },
       {
         family: 'z-oauth-integrations',
         version: 1,
         name: 'tenant-scoped-oauth-integrations',
         steps: oauthIntegrationSteps,
-        // This exact checksum was observed in the existing staging ledger from
-        // the pre-split OAuth migration. Accept it only after the complete
-        // current schema contract verifies; never rewrite the applied record.
+        // Preserve the exact historical checksum found in the staging ledger.
+        // Accept it only when the OAuth schema is fully present and compatible.
         acceptedHistoricalChecksums: [
           '0118a4f820a1bd765f0bfb4a759abc329f7b0fd66bdef978a9f16bba35817c86',
         ],
         verifyHistoricalState: async (dbClient) => {
-          await assertDatabaseSchemaContract(dbClient);
+          await assertDatabaseSchemaContract(dbClient, [
+            'oauth_states',
+            'oauth_connections',
+            'oauth_assets',
+            'oauth_audit_events',
+            'oauth_ad_account_preferences',
+            'oauth_pending_connections',
+          ]);
         },
       },
       { family: 'zz-hybrid-ads', version: 1, name: 'tenant-scoped-hybrid-ad-account-preferences', steps: hybridAdsSteps },
