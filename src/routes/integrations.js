@@ -306,9 +306,17 @@ router.get('/meta/callback', async (req, res) => {
     console.error('[meta-oauth] callback failed', {
       stage: callbackStage,
       code: error.code || null,
-      status: error.status || error.response?.status || null,
+      status: error.status || null,
+      upstream_status: error.upstreamStatus || error.response?.status || null,
       meta_code: error.metaCode || error.response?.data?.error?.code || null,
       meta_subcode: error.metaSubcode || error.response?.data?.error?.error_subcode || null,
+      meta_type: error.metaType || error.response?.data?.error?.type || null,
+      meta_message: error.metaMessage || null,
+      fbtrace_id: error.fbtraceId || error.response?.data?.error?.fbtrace_id || null,
+      transport_code: error.transportCode || null,
+      graph_api_version: config.version,
+      app_id_suffix: config.appId.slice(-6),
+      redirect_uri_path: new URL(config.redirectUri).pathname,
     });
     await recordAudit(stateRecord.brand_id, stateRecord.user_id, 'oauth_callback', 'failure', {
       code: error.code || 'META_OAUTH_FAILED',
