@@ -782,6 +782,64 @@ router.get('/meta/agency/assignments', requireAdmin, async (req, res, next) => {
   }
 });
 
+router.get('/meta/agency/client-assignments', async (req, res, next) => {
+  try {
+    const result = await query(
+      `SELECT aa.id AS assignment_id, aa.status, aa.created_at,
+              a.provider_asset_id, a.name AS ad_account_name, a.currency,
+              w.name AS agency_name, w.owner_brand_id AS agency_brand_id
+       FROM agency_ad_account_assignments aa
+       JOIN agency_meta_ad_accounts a
+         ON a.id = aa.agency_ad_account_id AND a.agency_id = aa.agency_id
+       JOIN agency_workspaces w ON w.agency_id = aa.agency_id
+       WHERE aa.client_brand_id = $1 AND aa.status IN ('pending', 'active')
+       ORDER BY aa.created_at DESC LIMIT 100`,
+      [req.brand_id]
+    );
+    return res.json({ success: true, assignments: result.rows });
+  } catch (error) {
+    if (error.code === '42P01') return next(createError('AGENCY_SCHEMA_NOT_READY', 'Agency schema is not installed yet', 503));
+    return next(createError('AGENCY_CLIENT_ASSIGNMENTS_FAILED', 'Agency access requests could not be loaded', 500));
+  }
+});
+
+router.post('/meta/agency/client-assignments/:assignmentId/accept', requireAdmin, async (req, res, next) => {
+  const assignmentId = req.params.assignmentId;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(assignmentId)) {
+    return next(createError('VALIDATION_ERROR', 'A valid assignment ID is required', 400));
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const accepted = await client.query(
+      `UPDATE agency_ad_account_assignments
+       SET status = 'active', verified_at = NOW(), revoked_at = NULL, updated_at = NOW()
+       WHERE id = $1 AND client_brand_id = $2 AND status = 'pending'
+       RETURNING id, agency_id, agency_ad_account_id, client_brand_id`,
+      [assignmentId, req.brand_id]
+    );
+    if (!accepted.rows[0]) {
+      await client.query('ROLLBACK');
+      return next(createError('AGENCY_ASSIGNMENT_NOT_PENDING', 'No pending agency access request was found for this client', 404));
+    }
+    const row = accepted.rows[0];
+    await client.query(
+      `INSERT INTO agency_meta_audit_events
+       (agency_id, actor_user_id, event_type, outcome, client_brand_id, ad_account_id)
+       VALUES ($1, $2, 'agency_ad_account_assignment_accepted', 'success', $3, $4)`,
+      [row.agency_id, req.user.user_id, req.brand_id, row.agency_ad_account_id]
+    );
+    await client.query('COMMIT');
+    return res.json({ success: true, accepted: true, assignment_id: row.id });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (error.code === '23505') return next(createError('AGENCY_AD_ACCOUNT_ALREADY_ASSIGNED', 'This agency account is assigned to another client', 409));
+    return next(createError('AGENCY_ASSIGNMENT_ACCEPT_FAILED', 'Agency access request could not be accepted', 500));
+  } finally {
+    client.release();
+  }
+});
+
 router.post('/meta/agency/assignments', requireAdmin, async (req, res, next) => {
   const { ad_account_id: adAccountId, client_brand_id: clientBrandId } = req.body || {};
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -827,22 +885,22 @@ router.post('/meta/agency/assignments', requireAdmin, async (req, res, next) => 
     const saved = await client.query(
       `INSERT INTO agency_ad_account_assignments
        (agency_id, agency_ad_account_id, client_brand_id, status, assigned_by_user_id, verified_at, revoked_at)
-       VALUES ($1, $2, $3, 'active', $4, NOW(), NULL)
+       VALUES ($1, $2, $3, 'pending', $4, NULL, NULL)
        ON CONFLICT (agency_ad_account_id, client_brand_id)
-       DO UPDATE SET status = 'active', assigned_by_user_id = EXCLUDED.assigned_by_user_id,
-         verified_at = NOW(), revoked_at = NULL, updated_at = NOW()
+       DO UPDATE SET status = 'pending', assigned_by_user_id = EXCLUDED.assigned_by_user_id,
+         verified_at = NULL, revoked_at = NULL, updated_at = NOW()
        RETURNING id, agency_id, agency_ad_account_id, client_brand_id, status, verified_at`,
       [agencyId, adAccountId, clientBrandId, req.user.user_id]
     );
     await client.query(
       `INSERT INTO agency_meta_audit_events
        (agency_id, actor_user_id, event_type, outcome, client_brand_id, ad_account_id, metadata)
-       VALUES ($1, $2, 'agency_ad_account_assigned', 'success', $3, $4, $5::jsonb)`,
+       VALUES ($1, $2, 'agency_ad_account_assignment_requested', 'success', $3, $4, $5::jsonb)`,
       [agencyId, req.user.user_id, clientBrandId, adAccountId,
         JSON.stringify({ provider_asset_id: account.rows[0].provider_asset_id, business_id: account.rows[0].business_id })]
     );
     await client.query('COMMIT');
-    return res.status(200).json({ success: true, assignment: saved.rows[0] });
+    return res.status(202).json({ success: true, assignment: saved.rows[0], awaiting_client_approval: true });
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     if (error.code === '23505') {
