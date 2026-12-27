@@ -28,6 +28,7 @@ function createEngineRouter(config) {
       const { job_id } = await dispatchEngineJob({
         slug: config.slug,
         brand_id,
+        actorRole: req.user?.role,
         payload: { input, options },
       });
 
@@ -40,7 +41,7 @@ function createEngineRouter(config) {
         estimated_seconds: 30
       }, 202);
     } catch (err) {
-      next(createError('ENGINE_RUN_FAILED', err.message, 502));
+      next(createError(err.error_code || 'ENGINE_RUN_FAILED', err.message, err.status || 502));
     }
   });
 
