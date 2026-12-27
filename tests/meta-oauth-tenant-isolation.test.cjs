@@ -317,3 +317,76 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
     client.release();
   }
 });
+
+test('agency workspace provisioning is admin-only, tenant-scoped and idempotent', async () => {
+  const client = await pool.connect();
+  const brands = [];
+  let server;
+  try {
+    const brandA = (await client.query(
+      "INSERT INTO brands (name) VALUES ('Agency Workspace A') RETURNING brand_id"
+    )).rows[0].brand_id;
+    const brandB = (await client.query(
+      "INSERT INTO brands (name) VALUES ('Agency Workspace B') RETURNING brand_id"
+    )).rows[0].brand_id;
+    brands.push(brandA, brandB);
+    const userA = (await client.query(
+      "INSERT INTO users (brand_id, email, password_hash, role) VALUES ($1, $2, 'test-only', 'admin') RETURNING user_id",
+      [brandA, `agency-admin-${brandA}@example.test`]
+    )).rows[0].user_id;
+    const userB = (await client.query(
+      "INSERT INTO users (brand_id, email, password_hash, role) VALUES ($1, $2, 'test-only', 'admin') RETURNING user_id",
+      [brandB, `agency-admin-${brandB}@example.test`]
+    )).rows[0].user_id;
+    const member = (await client.query(
+      "INSERT INTO users (brand_id, email, password_hash, role) VALUES ($1, $2, 'test-only', 'user') RETURNING user_id",
+      [brandA, `agency-member-${brandA}@example.test`]
+    )).rows[0].user_id;
+    const tokenA = jwt.sign({ user_id: userA, brand_id: brandA, role: 'admin' }, process.env.JWT_SECRET);
+    const tokenB = jwt.sign({ user_id: userB, brand_id: brandB, role: 'admin' }, process.env.JWT_SECRET);
+    const memberToken = jwt.sign({ user_id: member, brand_id: brandA, role: 'user' }, process.env.JWT_SECRET);
+
+    const app = express();
+    app.use(express.json());
+    app.use('/api/integrations', integrations);
+    server = app.listen(0, '127.0.0.1');
+    await new Promise(resolve => server.once('listening', resolve));
+    const base = `http://127.0.0.1:${server.address().port}/api/integrations/meta/agency/workspace`;
+    const headersA = { authorization: `Bearer ${tokenA}`, 'x-brand-id': brandA, 'content-type': 'application/json' };
+
+    const invalid = await fetch(base, { method: 'POST', headers: headersA, body: JSON.stringify({ name: 'bad\\nname' }) });
+    assert.equal(invalid.status, 400);
+    const memberCreate = await fetch(base, {
+      method: 'POST',
+      headers: { ...headersA, authorization: `Bearer ${memberToken}` },
+      body: JSON.stringify({ name: 'Not an agency' }),
+    });
+    assert.equal(memberCreate.status, 403);
+
+    const created = await fetch(base, { method: 'POST', headers: headersA, body: JSON.stringify({ name: 'FixMyLeads Agency' }) });
+    assert.equal(created.status, 201);
+    const createdBody = await created.json();
+    assert.equal(createdBody.created, true);
+    assert.equal(createdBody.workspace.name, 'FixMyLeads Agency');
+
+    const repeated = await fetch(base, { method: 'POST', headers: headersA, body: JSON.stringify({ name: 'Ignored duplicate' }) });
+    assert.equal(repeated.status, 200);
+    assert.equal((await repeated.json()).workspace.agency_id, createdBody.workspace.agency_id);
+
+    const isolated = await fetch(base, {
+      headers: { authorization: `Bearer ${tokenB}`, 'x-brand-id': brandB },
+    });
+    assert.equal(isolated.status, 200);
+    assert.equal((await isolated.json()).workspace, null);
+
+    const audit = await client.query(
+      "SELECT count(*)::int AS count FROM agency_meta_audit_events WHERE agency_id = $1 AND event_type = 'agency_workspace_created'",
+      [createdBody.workspace.agency_id]
+    );
+    assert.equal(audit.rows[0].count, 1);
+  } finally {
+    if (server) await new Promise(resolve => server.close(resolve));
+    if (brands.length) await client.query('DELETE FROM brands WHERE brand_id = ANY($1::uuid[])', [brands]);
+    client.release();
+  }
+});
