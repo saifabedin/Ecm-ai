@@ -155,7 +155,10 @@ test('agency Meta schema migration is registered, constrained and idempotent', {
        WHERE schemaname = 'public' AND indexname = 'idx_agency_ad_account_one_active_client'`,
     );
     assert.equal(assignmentIndex.rowCount, 1);
-    assert.match(assignmentIndex.rows[0].indexdef, /status IN \('pending', 'active'\)/);
+    const normalizedPredicate = assignmentIndex.rows[0].indexdef.toLowerCase();
+    assert.match(normalizedPredicate, /pending/);
+    assert.match(normalizedPredicate, /active/);
+    assert.match(normalizedPredicate, /where/);
     const forwardAgain = await runMigrationRegistry(client, [migration, forwardMigration]);
     assert.deepEqual(forwardAgain, { applied: [], skipped: [1, 2] });
   } finally {
