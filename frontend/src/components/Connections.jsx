@@ -318,7 +318,7 @@ export default function Connections() {
                             Who pays Meta?
                             <select className="mt-1 w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 p-2" value={accountPreferences[asset.provider_asset_id]?.billing_owner || 'customer'} onChange={event => updateAccountPreference(asset.provider_asset_id, 'billing_owner', event.target.value)}>
                               <option value="customer">Customer pays Meta</option>
-                              {metaState.agencyBillingAvailable && <option value="agency" disabled={accountPreferences[asset.provider_asset_id]?.management_mode !== 'agency_managed'}>Agency pays Meta (dedicated account only)</option>}
+                              {metaState.agencyBillingAvailable && <option value="agency" disabled={accountPreferences[asset.provider_asset_id]?.management_mode !== 'agency_managed'}>Agency pays Meta (verified agency-owned account only)</option>}
                             </select>
                           </label>
                         </div>
