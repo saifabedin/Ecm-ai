@@ -60,6 +60,38 @@ async function recordAudit(brandId, userId, eventType, outcome, metadata = {}) {
   );
 }
 
+async function getAgencyConnectionForClient(brandId, providerAssetId) {
+  const result = await query(
+    `SELECT c.id AS connection_id, c.agency_id AS brand_id,
+            c.access_token_ciphertext, c.access_token_iv, c.access_token_tag,
+            c.status AS connection_status, c.token_expires_at,
+            a.id AS asset_id, a.provider_asset_id, a.name AS asset_name,
+            TRUE AS agency_managed
+     FROM agency_ad_account_assignments aa
+     INNER JOIN agency_meta_ad_accounts a
+       ON a.id = aa.agency_ad_account_id AND a.agency_id = aa.agency_id
+     INNER JOIN agency_meta_connections c
+       ON c.id = a.connection_id AND c.agency_id = a.agency_id
+     INNER JOIN agency_workspaces w ON w.agency_id = aa.agency_id
+     WHERE aa.client_brand_id = $1 AND aa.status = 'active'
+       AND a.provider_asset_id = $2 AND a.ownership_verified_at IS NOT NULL
+       AND c.provider = 'meta' AND c.status = 'connected'
+       AND w.status = 'active'
+     LIMIT 1`,
+    [brandId, providerAssetId]
+  );
+  return result.rows[0] || null;
+}
+
+async function markAgencyConnectionReauthorizationRequired(connectionId) {
+  if (!connectionId) return;
+  await query(
+    `UPDATE agency_meta_connections SET status = 'reauthorization_required', updated_at = NOW()
+     WHERE id = $1 AND provider = 'meta'`,
+    [connectionId]
+  );
+}
+
 async function getConnectionAndToken(brandId, providerAssetId) {
   const result = await query(
     `SELECT c.id AS connection_id, c.brand_id, c.access_token_ciphertext,
@@ -1185,7 +1217,10 @@ router.get('/meta/campaigns', async (req, res, next) => {
   if (!/^act_\d+$/.test(accountId)) return next(createError('VALIDATION_ERROR', 'A valid selected account_id is required', 400));
   let connectionId;
   try {
-    const row = await getConnectionAndToken(req.brand_id, accountId);
+    // Prefer a customer-owned connection. Fall back to an agency-managed
+    // account only when an active, verified assignment exists for this client.
+    const row = await getConnectionAndToken(req.brand_id, accountId)
+      || await getAgencyConnectionForClient(req.brand_id, accountId);
     connectionId = row?.connection_id;
     if (!row) return next(createError('META_ACCOUNT_NOT_SELECTED', 'Select this ad account before reading campaigns', 404));
     if (row.connection_status !== 'connected' || (row.token_expires_at && new Date(row.token_expires_at).getTime() <= Date.now())) {
@@ -1205,7 +1240,8 @@ router.get('/meta/campaigns', async (req, res, next) => {
     return res.json({ success: true, account_id: accountId, campaigns: Array.isArray(data.data) ? data.data : [] });
   } catch (error) {
     if (isMetaReauthorizationError(error)) {
-      await markConnectionReauthorizationRequired(req.brand_id, connectionId).catch(() => {});
+      if (row?.agency_managed) await markAgencyConnectionReauthorizationRequired(connectionId).catch(() => {});
+      else await markConnectionReauthorizationRequired(req.brand_id, connectionId).catch(() => {});
     }
     const status = error.metaCode === 190 ? 401 : (error.status || 502);
     return next(createError('META_CAMPAIGNS_FAILED', 'Meta campaigns could not be loaded; reconnect the account if authorization expired', status));
@@ -1220,7 +1256,10 @@ router.get('/meta/insights', async (req, res, next) => {
   }
   let connectionId;
   try {
-    const row = await getConnectionAndToken(req.brand_id, accountId);
+    // Prefer a customer-owned connection. Fall back to an agency-managed
+    // account only when an active, verified assignment exists for this client.
+    const row = await getConnectionAndToken(req.brand_id, accountId)
+      || await getAgencyConnectionForClient(req.brand_id, accountId);
     connectionId = row?.connection_id;
     if (!row) return next(createError('META_ACCOUNT_NOT_SELECTED', 'Select this ad account before reading insights', 404));
     if (row.connection_status !== 'connected' || (row.token_expires_at && new Date(row.token_expires_at).getTime() <= Date.now())) {
@@ -1242,7 +1281,8 @@ router.get('/meta/insights', async (req, res, next) => {
     return res.json({ success: true, account_id: accountId, date_preset: datePreset, insights: Array.isArray(data.data) ? data.data : [] });
   } catch (error) {
     if (isMetaReauthorizationError(error)) {
-      await markConnectionReauthorizationRequired(req.brand_id, connectionId).catch(() => {});
+      if (row?.agency_managed) await markAgencyConnectionReauthorizationRequired(connectionId).catch(() => {});
+      else await markConnectionReauthorizationRequired(req.brand_id, connectionId).catch(() => {});
     }
     const status = error.metaCode === 190 ? 401 : (error.status || 502);
     return next(createError('META_INSIGHTS_FAILED', 'Meta insights could not be loaded; reconnect the account if authorization expired', status));
