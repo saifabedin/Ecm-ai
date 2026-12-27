@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { apiFetch } from '../utils/api.js'
+import { startEngineJob, waitForEngineJob } from '../utils/engineJobs.js'
 import { MessageSquare, Send, Loader2, Bot, User, RefreshCw } from 'lucide-react'
 
 const STARTERS = [
@@ -27,15 +27,7 @@ export default function Chat() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
 
-  const pollJob = async (id) => {
-    for (let i = 0; i < 30; i++) {
-      await new Promise(r => setTimeout(r, 2000))
-      const job = await apiFetch(`/api/jobs/${id}`)
-      if (job.state === 'completed') return job.result?.content || job.result || 'Done.'
-      if (job.state === 'failed') throw new Error(job.error || 'Job failed')
-    }
-    throw new Error('Timed out waiting for response')
-  }
+
 
   const send = async (text) => {
     const msg = text || input.trim()
@@ -45,22 +37,19 @@ export default function Chat() {
     setLoading(true)
 
     try {
-      const data = await apiFetch('/api/orchestrator', {
-        method: 'POST',
-        body: JSON.stringify({ prompt: msg }),
+      const queued = await startEngineJob('orchestrator-brain', { prompt: msg })
+      setJobId(queued.job_id)
+      const completed = await waitForEngineJob('orchestrator-brain', queued.job_id, {
+        maxAttempts: 30,
+        intervalMs: 2000,
       })
-
-      let reply
-      if (data.jobId) {
-        setJobId(data.jobId)
-        reply = await pollJob(data.jobId)
-        setJobId(null)
-      } else {
-        reply = data.content || data.result || data.message || JSON.stringify(data)
-      }
+      setJobId(null)
+      const replyData = completed.result?.content || completed.result || 'Done.'
+      const reply = typeof replyData === 'string' ? replyData : JSON.stringify(replyData, null, 2)
 
       setMessages(prev => [...prev, { role: 'ai', text: reply, ts: new Date() }])
     } catch (e) {
+      setJobId(null)
       setMessages(prev => [...prev, { role: 'ai', text: `Error: ${e.message}`, ts: new Date(), error: true }])
     } finally {
       setLoading(false)
