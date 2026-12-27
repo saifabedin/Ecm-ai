@@ -1,215 +1,95 @@
-import React, { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { apiFetch } from '../utils/api.js'
-import {
-  Wand2,
-  Megaphone,
-  CalendarRange,
-  ArrowRight,
-  Sparkles,
-  ChevronRight,
-  Lightbulb,
-  Search,
-  Zap,
-  LayoutGrid
-} from 'lucide-react'
-
-/* ─── Two main colors ─── */
-const workflows = [
-  {
-    category: 'DISCOVER',
-    title: 'Find Ideas',
-    description: 'Explore proven content angles and trending ideas for your services.',
-    cta: 'Browse Ideas',
-    path: '/content/discover',
-    icon: Lightbulb,
-    iconBg: 'bg-brand-50 dark:bg-brand-500/10',
-    iconColor: 'text-brand-500',
-    borderHover: 'hover:border-brand-500/30',
-  },
-  {
-    category: 'CREATE',
-    title: 'Create Content',
-    description: 'Turn ideas into scripts, captions, and videos with AI.',
-    cta: 'Generate Content',
-    path: '/content/create',
-    icon: Wand2,
-    iconBg: 'bg-brand-50 dark:bg-brand-500/10',
-    iconColor: 'text-brand-500',
-    borderHover: 'hover:border-brand-500/30',
-  },
-  {
-    category: 'MANAGE ADS',
-    title: 'Run Ads',
-    description: 'Launch and track campaigns across platforms from one place.',
-    cta: 'View Campaigns',
-    path: '/content/ads',
-    icon: Megaphone,
-    iconBg: 'bg-brand-50 dark:bg-brand-500/10',
-    iconColor: 'text-brand-500',
-    borderHover: 'hover:border-brand-500/30',
-  },
-  {
-    category: 'CONTENT CALENDAR',
-    title: 'Plan & Schedule',
-    description: 'Organize posts, manage drafts, and stay consistent.',
-    cta: 'Open Calendar',
-    path: '/content/schedule',
-    icon: CalendarRange,
-    iconBg: 'bg-brand-50 dark:bg-brand-500/10',
-    iconColor: 'text-brand-500',
-    borderHover: 'hover:border-brand-500/30',
-  },
-]
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { apiFetch } from '../utils/api.js';
+import { Link2, ShieldCheck, AlertCircle, Settings, CheckCircle2, RefreshCw } from 'lucide-react';
 
 export default function Dashboard() {
-  const navigate = useNavigate()
-  const [suggestions, setSuggestions] = useState([])
-  const [loading, setLoading] = useState(true)
+  const [state, setState] = useState({ loading: true, error: '', onboarding: null, meta: null });
 
-  // Load real data from backend
-  useEffect(() => {
-const loadSuggestions = async () => {
-try {
-const draftsData = await apiFetch('/api/drafts');
-const drafts = draftsData.success ? draftsData.drafts : [];
+  async function loadWorkspace() {
+    setState(current => ({ ...current, loading: true, error: '' }));
+    const [onboarding, meta] = await Promise.allSettled([
+      apiFetch('/api/onboarding/status'),
+      apiFetch('/api/integrations/meta/status'),
+    ]);
 
-const scheduledData = await apiFetch('/api/scheduled-posts');
-const scheduledPosts = scheduledData.success ? scheduledData.scheduledPosts : [];
+    const errors = [];
+    if (onboarding.status === 'rejected') errors.push('Workspace settings could not be loaded.');
+    if (meta.status === 'rejected') errors.push('Meta connection status could not be loaded.');
 
-        // Generate suggestions based on data
-        const newSuggestions = [];
+    setState({
+      loading: false,
+      error: errors.join(' '),
+      onboarding: onboarding.status === 'fulfilled' ? onboarding.value : null,
+      meta: meta.status === 'fulfilled' ? meta.value : null,
+    });
+  }
 
-        // Check if there are no scheduled posts for tomorrow
-        const tomorrow = new Date();
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        const tomorrowFormatted = tomorrow.toISOString().split('T')[0];
-        const hasScheduledForTomorrow = scheduledPosts.some(post => 
-          post.scheduled_date === tomorrowFormatted
-        );
+  useEffect(() => { loadWorkspace(); }, []);
 
-        if (!hasScheduledForTomorrow) {
-          newSuggestions.push({
-            text: "You have no posts scheduled for tomorrow",
-            path: "/content/schedule",
-            icon: CalendarRange
-          });
-        }
-
-        // Add suggestion based on drafts
-        if (drafts.length > 0) {
-          newSuggestions.push({
-            text: "You have drafts ready to schedule",
-            path: "/content/schedule",
-            icon: CalendarRange
-          });
-        }
-
-        // Add suggestion to create new content if no drafts
-        if (drafts.length === 0) {
-          newSuggestions.push({
-            text: "Create new content to get started",
-            path: "/content/create",
-            icon: Wand2
-          });
-        }
-
-        setSuggestions(newSuggestions);
-      } catch (err) {
-        console.error('Failed to load suggestions:', err);
-        // Fallback to mock suggestions
-        setSuggestions([
-          {
-            text: "You have no posts scheduled for tomorrow",
-            path: "/content/schedule",
-            icon: CalendarRange
-          },
-          {
-            text: "Try promoting teeth whitening this week",
-            path: "/content/discover",
-            icon: Lightbulb
-          },
-          {
-            text: "Your ad campaign CTR is below average",
-            path: "/content/ads",
-            icon: Megaphone
-          }
-        ]);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    loadSuggestions();
-  }, []);
+  const connections = state.meta?.connections || [];
+  const connectedCount = connections.filter(connection => connection.status === 'connected').length;
+  const selectedAdAccounts = connections.reduce((total, connection) =>
+    total + (connection.assets || []).filter(asset => asset.asset_type === 'ad_account' && asset.selected).length, 0);
 
   return (
-    <div className="p-6 lg:p-10 transition-colors">
+    <div className="mx-auto max-w-6xl space-y-8 p-6 lg:p-10">
+      <header>
+        <p className="text-xs font-bold uppercase tracking-widest text-brand-500">Workspace</p>
+        <h1 className="mt-2 text-3xl font-bold text-gray-900 dark:text-white">Command Center</h1>
+        <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">A live view of the account connections and settings currently supported by this workspace.</p>
+      </header>
 
-      {/* ═══ 1. WORKFLOW CARDS ═══ */}
-      <div className="mb-10">
-        <h2 className="text-xs font-bold uppercase tracking-widest text-gray-400 dark:text-gray-500 mb-6 px-1">
-          Command Center
-        </h2>
-        
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          {workflows.map((card) => {
-            const Icon = card.icon
-            return (
-              <button
-                key={card.path}
-                onClick={() => navigate(card.path)}
-                aria-label={`Go to ${card.title}`}
-                className={`group relative text-left rounded-2xl border border-gray-200 bg-white p-7 transition-all hover:shadow-theme-lg hover:scale-[1.01] active:scale-[0.98] cursor-pointer dark:border-gray-800 dark:bg-white/[0.03] ${card.borderHover}`}
-              >
-                <div className="mb-6">
-                  <div className={`inline-flex h-12 w-12 items-center justify-center rounded-xl ${card.iconBg}`}>
-                    <Icon size={24} className={card.iconColor} />
-                  </div>
-                </div>
-
-                <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-2 tracking-tight">{card.title}</h3>
-                <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed mb-6 line-clamp-3">{card.description}</p>
-
-                <div className="flex items-center gap-1.5 text-xs font-bold text-brand-500 group-hover:gap-2 transition-all mt-auto">
-                  {card.cta}
-                  <ChevronRight size={14} />
-                </div>
-              </button>
-            )
-          })}
+      {state.error && (
+        <div role="alert" className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-200">
+          <AlertCircle size={18} className="mt-0.5 shrink-0" />
+          <div><p className="font-semibold">Some workspace status could not be loaded</p><p className="mt-1">{state.error}</p></div>
+          <button onClick={loadWorkspace} className="ml-auto inline-flex items-center gap-2 font-semibold"><RefreshCw size={14}/> Retry</button>
         </div>
-      </div>
+      )}
 
-      {/* ═══ 2. INSIGHTS / GUIDANCE ═══ */}
-      <div className="max-w-3xl">
-        <div className="rounded-2xl border border-gray-200 bg-white p-7 dark:border-gray-800 dark:bg-white/[0.03]">
-          <div className="flex items-center gap-2 mb-4">
-            <Zap size={16} className="text-warning-500 fill-warning-500/20" />
-            <h2 className="text-xs font-bold text-gray-900 dark:text-white uppercase tracking-wider">Suggestions</h2>
+      <section className="grid gap-5 md:grid-cols-2">
+        <article className="rounded-2xl border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-white/[0.03]">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300"><Link2 size={21}/></div>
+            <div><h2 className="font-bold text-gray-900 dark:text-white">Meta Business</h2><p className="text-xs text-gray-500 dark:text-gray-400">Read-only connection status</p></div>
           </div>
-          
-          <ul className="space-y-4">
-            {suggestions.map((suggestion, idx) => {
-              const Icon = suggestion.icon;
-              return (
-                <li key={idx}>
-                  <button 
-                    onClick={() => navigate(suggestion.path)}
-                    className="flex items-start gap-4 w-full p-2.5 -m-2.5 rounded-xl transition-all hover:bg-gray-50 dark:hover:bg-white/5 group text-left"
-                  >
-                    <div className="mt-1 h-1.5 w-1.5 rounded-full bg-brand-500 ring-4 ring-brand-500/10 shrink-0 group-hover:scale-110 transition-transform" />
-                    <span className="text-xs text-gray-600 dark:text-gray-400 group-hover:text-gray-900 dark:group-hover:text-gray-200 transition-colors">
-                      {suggestion.text}
-                    </span>
-                    <ChevronRight size={14} className="ml-auto text-gray-300 opacity-0 group-hover:opacity-100 group-hover:translate-x-1 transition-all" />
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        </div>
-      </div>
+          {state.loading ? <p className="mt-6 text-sm text-gray-500">Loading connection status…</p> : state.meta ? (
+            <div className="mt-6 space-y-2">
+              <p className="text-2xl font-bold text-gray-900 dark:text-white">{connectedCount} <span className="text-sm font-medium text-gray-500">connected accounts</span></p>
+              <p className="text-sm text-gray-500 dark:text-gray-400">{selectedAdAccounts} ad accounts selected for this workspace.</p>
+              <p className="inline-flex items-center gap-2 text-xs font-semibold text-gray-600 dark:text-gray-300">
+                {state.meta.enabled ? <CheckCircle2 size={14} className="text-green-600"/> : <AlertCircle size={14} className="text-amber-600"/>}
+                {state.meta.enabled ? 'Meta integration enabled' : 'Meta integration not configured'}
+              </p>
+            </div>
+          ) : <p className="mt-6 text-sm text-gray-500">Connection status unavailable.</p>}
+          <Link to="/connections" className="mt-6 inline-flex items-center rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-600">Manage connections</Link>
+        </article>
+
+        <article className="rounded-2xl border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-white/[0.03]">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gray-100 text-gray-700 dark:bg-white/10 dark:text-gray-200"><ShieldCheck size={21}/></div>
+            <div><h2 className="font-bold text-gray-900 dark:text-white">Workspace setup</h2><p className="text-xs text-gray-500 dark:text-gray-400">Saved workspace configuration</p></div>
+          </div>
+          {state.loading ? <p className="mt-6 text-sm text-gray-500">Loading workspace settings…</p> : state.onboarding ? (
+            <div className="mt-6 space-y-2">
+              <p className="text-2xl font-bold text-gray-900 dark:text-white">{state.onboarding.onboarding_complete ? 'Complete' : 'In progress'}</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400">Business category: {state.onboarding.niche || 'Not set'}</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400">WhatsApp number: {state.onboarding.whatsapp_number ? 'Saved' : 'Not connected'}</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400">Booking link: {state.onboarding.cal_link ? 'Saved' : 'Not set'}</p>
+            </div>
+          ) : <p className="mt-6 text-sm text-gray-500">Workspace setup unavailable.</p>}
+          <Link to="/settings" className="mt-6 inline-flex items-center gap-2 rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/5"><Settings size={16}/> Account security</Link>
+        </article>
+      </section>
+
+      <section className="rounded-2xl border border-gray-200 bg-gray-50 p-6 dark:border-gray-800 dark:bg-white/[0.02]">
+        <h2 className="font-bold text-gray-900 dark:text-white">Feature availability</h2>
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-gray-600 dark:text-gray-400">
+          Content publishing, CRM, billing, AI agents and campaign management are temporarily hidden while their backend APIs and tenant-isolation tests are completed. We will enable each module only after its complete workflow is verified. Meta reporting remains read-only.
+        </p>
+      </section>
     </div>
-  )
+  );
 }
