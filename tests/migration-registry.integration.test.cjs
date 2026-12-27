@@ -147,7 +147,7 @@ test('agency Meta schema migration is registered, constrained and idempotent', {
       name: 'prevent-concurrent-pending-agency-ad-account-assignments',
       steps: agencyAdsForwardSteps,
     };
-    const forward = await runMigrationRegistry(client, [forwardMigration]);
+    const forward = await runMigrationRegistry(client, [migration, forwardMigration]);
     assert.deepEqual(forward, { applied: [], skipped: [2] },
       'the full application migration must have registered agency assignment v2 already');
     const assignmentIndex = await client.query(
@@ -156,7 +156,7 @@ test('agency Meta schema migration is registered, constrained and idempotent', {
     );
     assert.equal(assignmentIndex.rowCount, 1);
     assert.match(assignmentIndex.rows[0].indexdef, /status IN \('pending', 'active'\)/);
-    const forwardAgain = await runMigrationRegistry(client, [forwardMigration]);
+    const forwardAgain = await runMigrationRegistry(client, [migration, forwardMigration]);
     assert.deepEqual(forwardAgain, { applied: [], skipped: [2] });
   } finally {
     client.release();
