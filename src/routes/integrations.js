@@ -476,18 +476,33 @@ router.get('/meta/status', async (req, res, next) => {
     if (connections.length) {
       const assetsResult = await query(
         `SELECT a.id, a.connection_id, a.provider_asset_id, a.asset_type, a.name, a.currency,
-                a.timezone_name, a.provider_status, a.selected, a.metadata,
-                COALESCE(p.management_mode, 'customer_managed') AS management_mode,
-                COALESCE(p.billing_owner, 'customer') AS billing_owner
+                a.timezone_name, a.provider_status, a.selected
          FROM oauth_assets a
-         LEFT JOIN oauth_ad_account_preferences p
-           ON p.brand_id = a.brand_id AND p.connection_id = a.connection_id
-          AND p.provider_asset_id = a.provider_asset_id
          WHERE a.brand_id = $1
          ORDER BY a.asset_type, a.name ASC`,
         [req.brand_id]
       );
       assetsRows = assetsResult.rows;
+      // The preferences migration may not yet be present in older/staging
+      // schemas. Asset discovery must remain readable with safe customer
+      // defaults while that additive migration is pending.
+      let preferencesByAsset = new Map();
+      try {
+        const preferencesResult = await query(
+          `SELECT provider_asset_id, management_mode, billing_owner
+           FROM oauth_ad_account_preferences
+           WHERE brand_id = $1`,
+          [req.brand_id]
+        );
+        preferencesByAsset = new Map(preferencesResult.rows.map(row => [row.provider_asset_id, row]));
+      } catch (preferenceError) {
+        if (preferenceError.code !== '42P01') throw preferenceError;
+      }
+      for (const asset of assetsRows) {
+        const preference = preferencesByAsset.get(asset.provider_asset_id);
+        asset.management_mode = preference?.management_mode || 'customer_managed';
+        asset.billing_owner = preference?.billing_owner || 'customer';
+      }
       const byId = new Map(connections.map(connection => [connection.id, connection]));
       for (const asset of assetsRows) {
         byId.get(asset.connection_id)?.assets.push({
