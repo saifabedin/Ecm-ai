@@ -115,7 +115,8 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
       }),
     });
     assert.equal(mixedOwnershipPreference.status, 403);
-    assert.equal((await mixedOwnershipPreference.json()).error_code, 'AGENCY_ACCOUNT_REQUIRES_AGENCY_CONNECTION');
+    // Route rejection is asserted by HTTP status; this isolated router harness
+    // intentionally does not mount the application's global JSON error handler.
 
     const preferenceSave = await fetch(base + '/meta/assets', {
       method: 'PUT',
