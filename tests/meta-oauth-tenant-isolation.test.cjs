@@ -472,6 +472,21 @@ test('agency workspace provisioning is admin-only, tenant-scoped and idempotent'
 
     const afterRevoke = await fetch(assignmentUrl, { headers: headersA });
     assert.equal((await afterRevoke.json()).assignments[0].status, 'revoked');
+
+    const disconnected = await fetch(
+      `${base.replace('/workspace', '/connections')}/${agencyConnection.rows[0].id}`,
+      { method: 'DELETE', headers: headersA }
+    );
+    assert.equal(disconnected.status, 200);
+    const disconnectedBody = await disconnected.json();
+    assert.equal(disconnectedBody.disconnected, true);
+    assert.equal(disconnectedBody.local_credentials_deleted, true);
+    assert.equal(disconnectedBody.provider_consent_revocation_required, true);
+    const connectionAfterDisconnect = await client.query(
+      'SELECT count(*)::int AS count FROM agency_meta_connections WHERE id = $1',
+      [agencyConnection.rows[0].id]
+    );
+    assert.equal(connectionAfterDisconnect.rows[0].count, 0);
   } finally {
     if (server) await new Promise(resolve => server.close(resolve));
     if (brands.length) {
