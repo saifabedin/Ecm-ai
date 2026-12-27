@@ -14,8 +14,6 @@ const {
   getMetaStateCookieOptions,
   createOAuthState,
   hashOAuthState,
-  safeStringEqual,
-  readCookie,
   encryptAccessToken,
   decryptAccessToken,
   buildMetaAuthorizationUrl,
@@ -48,10 +46,6 @@ function metaConfigOrNull() {
   } catch {
     return null;
   }
-}
-
-function setStateCookie(res, state, config) {
-  res.cookie(META_COOKIE_NAME, state, getMetaStateCookieOptions(config, STATE_TTL_MS));
 }
 
 function clearStateCookie(res, config) {
