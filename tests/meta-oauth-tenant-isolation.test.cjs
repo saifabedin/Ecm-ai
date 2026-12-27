@@ -64,7 +64,8 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
     await client.query(
       `INSERT INTO oauth_assets (connection_id, brand_id, provider_asset_id, asset_type, name, selected)
        VALUES ($1, $2, 'act_10001', 'ad_account', 'Tenant A Ads', TRUE),
-              ($3, $4, 'act_20002', 'ad_account', 'Tenant B Ads', TRUE)`,
+              ($3, $4, 'act_20002', 'ad_account', 'Tenant B Ads', TRUE),
+              ($3, $4, 'act_10001', 'ad_account', 'Tenant A Ads shared by mistake', FALSE)`,
       [connectionA, brandA, connectionB, brandB]
     );
 
@@ -139,6 +140,25 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
       }),
     });
     assert.equal(unverifiedAgencyBilling.status, 403);
+
+    const sharedAdAccountRejected = await fetch(base + '/meta/assets', {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${tokenB}`,
+        'x-brand-id': brandB,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        connection_id: connectionB,
+        asset_ids: ['act_10001'],
+        account_preferences: [{
+          provider_asset_id: 'act_10001',
+          management_mode: 'agency_managed',
+          billing_owner: 'customer',
+        }],
+      }),
+    });
+    assert.equal(sharedAdAccountRejected.status, 409);
 
     const mismatch = await fetch(base + '/meta/status', {
       headers: { authorization: `Bearer ${tokenA}`, 'x-brand-id': brandB },
