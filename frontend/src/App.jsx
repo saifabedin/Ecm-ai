@@ -91,38 +91,38 @@ function App() {
               <Route path="/privacy/data-deletion" element={<DataDeletionStatus />} />
               <Route path="/onboarding" element={<ProtectedRoute><Onboarding /></ProtectedRoute>} />
               <Route path="/" element={<ProtectedRoute><Layout><Dashboard /></Layout></ProtectedRoute>} />
-              <Route path="/content/discover" element={<ProtectedRoute><Layout><Discover /></Layout></ProtectedRoute>} />
-              <Route path="/knowledge-graph" element={<ProtectedRoute><Layout><KnowledgeGraph /></Layout></ProtectedRoute>} />
-              <Route path="/agent-memory" element={<ProtectedRoute><Layout><AgentMemory /></Layout></ProtectedRoute>} />
-              <Route path="/knowledge-galaxy" element={<ProtectedRoute><Layout><KnowledgeGalaxy /></Layout></ProtectedRoute>} />
-              <Route path="/agent-collaboration" element={<ProtectedRoute><Layout><AgentCollaboration /></Layout></ProtectedRoute>} />
-              <Route path="/self-learning" element={<ProtectedRoute><Layout><SelfLearning /></Layout></ProtectedRoute>} />
-              <Route path="/executive-dashboard" element={<ProtectedRoute><Layout><ExecutiveDashboard /></Layout></ProtectedRoute>} />
-              <Route path="/system-health" element={<ProtectedRoute><Layout><SystemHealth /></Layout></ProtectedRoute>} />
-              <Route path="/content/create" element={<ProtectedRoute><Layout><CreateContent /></Layout></ProtectedRoute>} />
-              <Route path="/content/ads" element={<ProtectedRoute><Layout><ManageAds /></Layout></ProtectedRoute>} />
-              <Route path="/content/schedule" element={<ProtectedRoute><Layout><ContentCalendar /></Layout></ProtectedRoute>} />
+              <Route path="/content/discover" element={<ProtectedRoute><Layout><FeatureGate path="/content/discover"><Discover /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/knowledge-graph" element={<ProtectedRoute><Layout><FeatureGate path="/knowledge-graph"><KnowledgeGraph /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/agent-memory" element={<ProtectedRoute><Layout><FeatureGate path="/agent-memory"><AgentMemory /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/knowledge-galaxy" element={<ProtectedRoute><Layout><FeatureGate path="/knowledge-galaxy"><KnowledgeGalaxy /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/agent-collaboration" element={<ProtectedRoute><Layout><FeatureGate path="/agent-collaboration"><AgentCollaboration /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/self-learning" element={<ProtectedRoute><Layout><FeatureGate path="/self-learning"><SelfLearning /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/executive-dashboard" element={<ProtectedRoute><Layout><FeatureGate path="/executive-dashboard"><ExecutiveDashboard /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/system-health" element={<ProtectedRoute><Layout><FeatureGate path="/system-health"><SystemHealth /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/content/create" element={<ProtectedRoute><Layout><FeatureGate path="/content/create"><CreateContent /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/content/ads" element={<ProtectedRoute><Layout><FeatureGate path="/content/ads"><ManageAds /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/content/schedule" element={<ProtectedRoute><Layout><FeatureGate path="/content/schedule"><ContentCalendar /></FeatureGate></Layout></ProtectedRoute>} />
 
-              <Route path="/crm" element={<ProtectedRoute><Layout><CRM /></Layout></ProtectedRoute>} />
-              <Route path="/research" element={<ProtectedRoute><Layout><Research /></Layout></ProtectedRoute>} />
-              <Route path="/documents" element={<ProtectedRoute><Layout><Documents /></Layout></ProtectedRoute>} />
-              <Route path="/funnel" element={<ProtectedRoute><Layout><Funnel /></Layout></ProtectedRoute>} />
-              <Route path="/leads/outreach" element={<ProtectedRoute><Layout><Outreach /></Layout></ProtectedRoute>} />
-              <Route path="/leads/voice" element={<ProtectedRoute><Layout><VoiceCalls /></Layout></ProtectedRoute>} />
-              <Route path="/chat" element={<ProtectedRoute><Layout><Chat /></Layout></ProtectedRoute>} />
-              <Route path="/ai-team" element={<ProtectedRoute><Layout><AITeam /></Layout></ProtectedRoute>} />
+              <Route path="/crm" element={<ProtectedRoute><Layout><FeatureGate path="/crm"><CRM /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/research" element={<ProtectedRoute><Layout><FeatureGate path="/research"><Research /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/documents" element={<ProtectedRoute><Layout><FeatureGate path="/documents"><Documents /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/funnel" element={<ProtectedRoute><Layout><FeatureGate path="/funnel"><Funnel /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/leads/outreach" element={<ProtectedRoute><Layout><FeatureGate path="/leads/outreach"><Outreach /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/leads/voice" element={<ProtectedRoute><Layout><FeatureGate path="/leads/voice"><VoiceCalls /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/chat" element={<ProtectedRoute><Layout><FeatureGate path="/chat"><Chat /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/ai-team" element={<ProtectedRoute><Layout><FeatureGate path="/ai-team"><AITeam /></FeatureGate></Layout></ProtectedRoute>} />
               <Route path="/help" element={<ProtectedRoute><Layout><HelpCenter /></Layout></ProtectedRoute>} />
-              <Route path="/proposals" element={<ProtectedRoute><Layout><Proposals /></Layout></ProtectedRoute>} />
-              <Route path="/leads/intel" element={<ProtectedRoute><Layout><LeadIntel /></Layout></ProtectedRoute>} />
-              <Route path="/meetings" element={<ProtectedRoute><Layout><Meetings /></Layout></ProtectedRoute>} />
-              <Route path="/clients" element={<ProtectedRoute><Layout><ClientSuccess /></Layout></ProtectedRoute>} />
-              <Route path="/autopilot" element={<ProtectedRoute><Layout><Autopilot /></Layout></ProtectedRoute>} />
-              <Route path="/studio/image" element={<ProtectedRoute><Layout><ImageStudio /></Layout></ProtectedRoute>} />
-              <Route path="/studio/video" element={<ProtectedRoute><Layout><VideoStudio /></Layout></ProtectedRoute>} />
-              <Route path="/billing" element={<ProtectedRoute><Layout><Billing /></Layout></ProtectedRoute>} />
+              <Route path="/proposals" element={<ProtectedRoute><Layout><FeatureGate path="/proposals"><Proposals /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/leads/intel" element={<ProtectedRoute><Layout><FeatureGate path="/leads/intel"><LeadIntel /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/meetings" element={<ProtectedRoute><Layout><FeatureGate path="/meetings"><Meetings /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/clients" element={<ProtectedRoute><Layout><FeatureGate path="/clients"><ClientSuccess /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/autopilot" element={<ProtectedRoute><Layout><FeatureGate path="/autopilot"><Autopilot /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/studio/image" element={<ProtectedRoute><Layout><FeatureGate path="/studio/image"><ImageStudio /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/studio/video" element={<ProtectedRoute><Layout><FeatureGate path="/studio/video"><VideoStudio /></FeatureGate></Layout></ProtectedRoute>} />
+              <Route path="/billing" element={<ProtectedRoute><Layout><FeatureGate path="/billing"><Billing /></FeatureGate></Layout></ProtectedRoute>} />
               <Route path="/connections" element={<ProtectedRoute><Layout><Connections /></Layout></ProtectedRoute>} />
               <Route path="/settings" element={<ProtectedRoute><Layout><Settings /></Layout></ProtectedRoute>} />
-              <Route path="/admin" element={<ProtectedRoute adminOnly><Layout><AdminPanel /></Layout></ProtectedRoute>} />
+              <Route path="/admin" element={<ProtectedRoute adminOnly><Layout><FeatureGate path="/admin"><AdminPanel /></FeatureGate></Layout></ProtectedRoute>} />
 
               {/* Catch-all redirect to Home for any placeholder paths */}
               <Route path="*" element={<Navigate to="/" replace />} />
