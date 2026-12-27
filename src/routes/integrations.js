@@ -519,6 +519,7 @@ router.get('/meta/status', async (req, res, next) => {
         });
       }
     }
+    const metaConfig = metaConfigOrNull();
     // Agency billing is intentionally unavailable until a separately
     // authenticated agency connection and client assignment workflow exists.
     // A client OAuth token seeing an agency-owned asset is not sufficient
