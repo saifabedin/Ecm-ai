@@ -108,6 +108,11 @@ async function deleteMetaUserData(providerUserId) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    await client.query(
+      `DELETE FROM oauth_pending_connections
+       WHERE provider = 'meta' AND provider_user_id = $1`,
+      [providerUserId]
+    );
     const connections = await client.query(
       `SELECT id FROM oauth_connections
        WHERE provider = 'meta' AND provider_user_id = $1
