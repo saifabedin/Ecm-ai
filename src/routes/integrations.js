@@ -198,22 +198,16 @@ router.get('/meta/callback', async (req, res) => {
   if (!config.enabled) return res.status(503).send('Meta integration is disabled');
 
   const state = typeof req.query.state === 'string' ? req.query.state : '';
-  const cookieState = readCookie(req.headers.cookie, META_COOKIE_NAME);
-  const stateMatchesCookie = Boolean(state && cookieState && safeStringEqual(state, cookieState));
-  if (!stateMatchesCookie) {
-    // Never log OAuth state or cookie values. These flags are sufficient to
-    // distinguish a missing browser cookie from a stale/mismatched state.
-    console.warn('[meta-oauth] callback state verification failed', {
-      statePresent: Boolean(state),
-      cookieHeaderPresent: typeof req.headers.cookie === 'string',
-      stateCookiePresent: Boolean(cookieState),
-      stateMatchesCookie,
-      userAgentPresent: typeof req.headers['user-agent'] === 'string',
-    });
-    clearStateCookie(res, config);
+  if (!state) {
+    console.warn('[meta-oauth] callback missing state parameter');
     return redirectFrontend(res, config, 'error', 'invalid_state');
   }
 
+  // Do not require a browser cookie here. Meta Login for Business can return
+  // through an external Facebook app/browser context that does not share the
+  // API host's cookie jar. The 256-bit random state is stored only as a
+  // SHA-256 digest, bound to brand/user, and atomically consumed exactly once
+  // below; that database check is the CSRF/replay protection.
   let stateRecord;
   try {
     const consumed = await query(
@@ -360,7 +354,6 @@ router.post('/meta/start', metaOAuthStartLimiter, requireAdmin, async (req, res,
        VALUES ($1, $2, $3, 'meta', NOW() + INTERVAL '10 minutes')`,
       [stateHash, req.brand_id, req.user.user_id]
     );
-    setStateCookie(res, state, config);
     return res.json({ success: true, authorization_url: buildMetaAuthorizationUrl(config, state) });
   } catch {
     return next(createError('META_OAUTH_START_FAILED', 'Meta authorization could not be started', 500));
