@@ -4,6 +4,7 @@ const onboardingRoutes = require('./onboarding');
 const commandRoutes = require('./command');
 const internalRoutes = require('./internal');
 const engineJobsRoutes = require('./engine-jobs');
+const contentRoutes = require('./content');
 const integrationRoutes = require('./integrations');
 
 // Engine routes
@@ -36,6 +37,7 @@ router.use('/command', commandRoutes);
 router.use('/internal', internalRoutes);
 router.use('/integrations', integrationRoutes);
 router.use('/engines', engineJobsRoutes);
+router.use('/content', contentRoutes);
 
 // ─── Engine Routes (Level 2 — brand-scoped) ──────────────────────────────────
 router.use('/engines/db-migration',        dbMigration);
