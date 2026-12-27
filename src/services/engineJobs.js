@@ -22,17 +22,19 @@ function createEngineJobDispatcher({
     if (typeof slug !== 'string' || !Object.prototype.hasOwnProperty.call(WEBHOOK_MAP, slug)) {
       throw new TypeError('A registered engine slug is required to dispatch an engine job');
     }
-    const campaignWriteEngines = new Set([
-      'ads-management',
-      'campaign-creator',
-      'campaign-activate',
-      'optimization-spider',
-    ]);
-    if (campaignWriteEngines.has(slug) && !isCampaignWritesEnabled()) {
-      const error = new Error('Campaign write operations are disabled until Meta grants the required permissions and the platform is explicitly enabled.');
-      error.status = 403;
-      error.error_code = 'CAMPAIGN_WRITES_DISABLED';
-      throw error;
+    if (CAMPAIGN_WRITE_ENGINES.has(slug)) {
+      if (!isCampaignWritesEnabled()) {
+        const error = new Error('Campaign write operations are disabled until Meta grants the required permissions and the platform is explicitly enabled.');
+        error.status = 403;
+        error.error_code = 'CAMPAIGN_WRITES_DISABLED';
+        throw error;
+      }
+      if (!['admin', 'super_admin'].includes(actorRole)) {
+        const error = new Error('Only a workspace administrator can trigger campaign write operations.');
+        error.status = 403;
+        error.error_code = 'CAMPAIGN_WRITES_ADMIN_REQUIRED';
+        throw error;
+      }
     }
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
       throw new TypeError('Engine job payload must be a JSON object');
