@@ -8,10 +8,8 @@ const { authenticateJWT, requireAdmin } = require('../middleware/auth');
 const { requireBrandId, verifyBrandOwnership } = require('../middleware/brandId');
 const { createError } = require('../utils/response');
 const {
-  META_COOKIE_NAME,
   META_ALLOWED_DATE_PRESETS,
   getMetaConfig,
-  getMetaStateCookieOptions,
   createOAuthState,
   hashOAuthState,
   encryptAccessToken,
@@ -47,10 +45,6 @@ function metaConfigOrNull() {
   } catch {
     return null;
   }
-}
-
-function clearStateCookie(res, config) {
-  res.clearCookie(META_COOKIE_NAME, getMetaStateCookieOptions(config));
 }
 
 function redirectFrontend(res, config, status, reason) {
@@ -185,8 +179,8 @@ router.post('/meta/data-deletion', async (req, res) => {
   }
 });
 
-// OAuth callback is intentionally public, but is protected by a one-time state
-// bound to an HttpOnly, SameSite=Lax browser cookie and the initiating tenant/user.
+// OAuth callback is intentionally public, but is protected by a one-time database state
+// hash bound to the initiating tenant/user. No cross-site browser cookie is required.
 router.get('/meta/callback', async (req, res) => {
   let config;
   try { config = getMetaConfig(); } catch { return res.status(503).send('Meta integration is not configured'); }
@@ -214,12 +208,10 @@ router.get('/meta/callback', async (req, res) => {
     );
     stateRecord = consumed.rows[0];
   } catch {
-    clearStateCookie(res, config);
     return redirectFrontend(res, config, 'error', 'temporarily_unavailable');
   }
 
   if (!stateRecord) {
-    clearStateCookie(res, config);
     return redirectFrontend(res, config, 'error', 'expired_or_used_state');
   }
 
@@ -331,7 +323,6 @@ router.get('/meta/callback', async (req, res) => {
     const reason = error.code === 'META_REQUIRED_PERMISSIONS_MISSING' ? 'permissions_missing' : 'connection_failed';
     return redirectFrontend(res, config, 'error', reason);
   } finally {
-    clearStateCookie(res, config);
   }
 });
 
