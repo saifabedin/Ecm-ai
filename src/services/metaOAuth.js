@@ -27,6 +27,7 @@ function getMetaConfig(env = process.env) {
   const production = env.NODE_ENV === 'production';
   const allowedOrigins = new Set([
     env.FRONTEND_URL,
+    env.OAUTH_FRONTEND_URL,
     ...(typeof env.ALLOWED_ORIGINS === 'string' ? env.ALLOWED_ORIGINS.split(',') : []),
   ].map(value => {
     try { return new URL(value.trim()).origin; } catch { return null; }
