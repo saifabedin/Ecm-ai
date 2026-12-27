@@ -335,7 +335,31 @@ async function migrate() {
           ]);
         },
       },
-      { family: 'zz-hybrid-ads', version: 1, name: 'tenant-scoped-hybrid-ad-account-preferences', steps: hybridAdsSteps },
+      {
+        family: 'zz-hybrid-ads',
+        version: 1,
+        name: 'tenant-scoped-hybrid-ad-account-preferences',
+        steps: hybridAdsSteps,
+        // Staging already applied the original v1 checksum before the global
+        // provider-asset uniqueness constraint was added. Accept that exact
+        // historical checksum only after verifying the resulting constraint.
+        acceptedHistoricalChecksums: [
+          'e7b6661f8f6188505e8a25b0fdc042379469d943c397695824ae8b13079d149b',
+        ],
+        verifyHistoricalState: async (dbClient) => {
+          const verified = await dbClient.query(
+            `SELECT EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conrelid = 'public.oauth_ad_account_preferences'::regclass
+                 AND conname = 'oauth_ad_account_preferences_provider_asset_unique'
+                 AND contype = 'u'
+             ) AS provider_asset_unique`,
+          );
+          if (!verified.rows[0]?.provider_asset_unique) {
+            throw new Error('Historical hybrid ad preferences schema is missing provider-asset uniqueness');
+          }
+        },
+      },
       { family: 'zzz-oauth-browser-binding', version: 1, name: 'browser-bound-oauth-completion-handoff', steps: oauthBrowserBindingSteps },
       { family: 'zzzz-content-workflows', version: 1, name: 'tenant-scoped-content-drafts', steps: contentWorkflowSteps },
       { family: 'zzzzz-agency-ads', version: 1, name: 'isolated-agency-meta-connections-and-client-assignments', steps: agencyAdsSteps },
