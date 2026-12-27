@@ -313,7 +313,7 @@ async function getMetaPageAssets(config, accessToken) {
     });
     if (!Array.isArray(result?.data)) throw new Error('Meta Page response was invalid');
     for (const item of result.data) {
-      if (typeof item.id !== 'string' || !/^\\d+$/.test(item.id) || typeof item.name !== 'string') continue;
+      if (typeof item.id !== 'string' || !/^\d+$/.test(item.id) || typeof item.name !== 'string') continue;
       assets.push({
         providerAssetId: item.id,
         assetType: 'page',
@@ -321,7 +321,7 @@ async function getMetaPageAssets(config, accessToken) {
         metadata: { category: typeof item.category === 'string' ? item.category.slice(0, 128) : null },
       });
       const instagram = item.instagram_business_account;
-      if (instagram && typeof instagram.id === 'string' && /^\\d+$/.test(instagram.id)) {
+      if (instagram && typeof instagram.id === 'string' && /^\d+$/.test(instagram.id)) {
         assets.push({
           providerAssetId: instagram.id,
           assetType: 'instagram_account',
