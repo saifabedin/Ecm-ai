@@ -29,7 +29,6 @@ const {
 } = require('../services/metaOAuth');
 
 const router = Router();
-const STATE_TTL_MS = 10 * 60 * 1000;
 const MAX_SELECTED_ASSETS = 100;
 const metaOAuthStartLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
