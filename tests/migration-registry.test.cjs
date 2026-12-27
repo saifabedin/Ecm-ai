@@ -89,6 +89,58 @@ test('registry rejects edited checksum for an already applied version before run
   assert.equal(client.inTransaction, false);
 });
 
+test('registry accepts an explicitly allowlisted historical checksum only after schema verification', async () => {
+  const client = createMockClient();
+  const historicalChecksum = 'a'.repeat(64);
+  client.applied.set('uuid-brand:1', {
+    name: baseline.name,
+    checksum: historicalChecksum,
+  });
+  let verified = 0;
+  const migration = {
+    ...baseline,
+    acceptedHistoricalChecksums: [historicalChecksum],
+    verifyHistoricalState: async (dbClient, row) => {
+      assert.equal(dbClient, client);
+      assert.equal(row.checksum, historicalChecksum);
+      verified += 1;
+    },
+  };
+
+  const result = await runMigrationRegistry(client, [migration]);
+  assert.deepEqual(result, { applied: [], skipped: [1] });
+  assert.equal(verified, 1);
+  assert.equal(client.executed.length, 0);
+  assert.equal(client.inTransaction, false);
+});
+
+test('registry refuses a historical checksum when schema verification fails', async () => {
+  const client = createMockClient();
+  const historicalChecksum = 'b'.repeat(64);
+  client.applied.set('uuid-brand:1', {
+    name: baseline.name,
+    checksum: historicalChecksum,
+  });
+  const migration = {
+    ...baseline,
+    acceptedHistoricalChecksums: [historicalChecksum],
+    verifyHistoricalState: async () => {
+      throw new Error('historical schema fingerprint mismatch');
+    },
+  };
+
+  await assert.rejects(runMigrationRegistry(client, [migration]), /historical schema fingerprint mismatch/);
+  assert.equal(client.executed.length, 0);
+  assert.equal(client.inTransaction, false);
+});
+
+test('registry requires a schema verifier for accepted historical checksums', () => {
+  assert.throws(() => validateMigrationList([{
+    ...baseline,
+    acceptedHistoricalChecksums: ['c'.repeat(64)],
+  }]), /require a schema verification callback/);
+});
+
 test('registry rolls back a version when any SQL step fails and does not record it', async () => {
   const client = createMockClient();
   const broken = {
