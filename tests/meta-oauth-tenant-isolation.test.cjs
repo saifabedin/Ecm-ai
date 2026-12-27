@@ -386,7 +386,10 @@ test('agency workspace provisioning is admin-only, tenant-scoped and idempotent'
     assert.equal(audit.rows[0].count, 1);
   } finally {
     if (server) await new Promise(resolve => server.close(resolve));
-    if (brands.length) await client.query('DELETE FROM brands WHERE brand_id = ANY($1::uuid[])', [brands]);
+    if (brands.length) {
+      await client.query('DELETE FROM agency_workspaces WHERE owner_brand_id = ANY($1::uuid[])', [brands]);
+      await client.query('DELETE FROM brands WHERE brand_id = ANY($1::uuid[])', [brands]);
+    }
     client.release();
   }
 });
