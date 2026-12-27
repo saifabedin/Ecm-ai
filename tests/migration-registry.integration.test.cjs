@@ -113,6 +113,29 @@ test('agency Meta schema migration is registered, constrained and idempotent', {
        WHERE schemaname = 'public' AND indexname = 'idx_agency_ad_account_one_active_client'`,
     );
     assert.equal(indexes.rowCount, 1);
+
+    const agencyOAuthColumns = await client.query(
+      `SELECT table_name, column_name FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = ANY($1::text[])`,
+      [['agency_meta_oauth_states', 'agency_meta_oauth_pending']],
+    );
+    const columnSet = new Set(agencyOAuthColumns.rows.map(row => `${row.table_name}.${row.column_name}`));
+    for (const column of [
+      'agency_meta_oauth_states.state_hash',
+      'agency_meta_oauth_states.agency_id',
+      'agency_meta_oauth_states.owner_brand_id',
+      'agency_meta_oauth_states.user_id',
+      'agency_meta_oauth_states.browser_nonce_hash',
+      'agency_meta_oauth_states.consumed_at',
+      'agency_meta_oauth_states.expires_at',
+      'agency_meta_oauth_pending.ticket_hash',
+      'agency_meta_oauth_pending.access_token_ciphertext',
+      'agency_meta_oauth_pending.access_token_iv',
+      'agency_meta_oauth_pending.access_token_tag',
+      'agency_meta_oauth_pending.consumed_at',
+      'agency_meta_oauth_pending.expires_at',
+    ]) assert.equal(columnSet.has(column), true, `missing agency OAuth column: ${column}`);
+
     const second = await runMigrationRegistry(client, [migration]);
     assert.deepEqual(second, { applied: [], skipped: [1] });
   } finally {
