@@ -658,6 +658,142 @@ router.post('/meta/agency/complete', requireAdmin, async (req, res, next) => {
   }
 });
 
+router.get('/meta/agency/assignments', requireAdmin, async (req, res, next) => {
+  try {
+    const result = await query(
+      `SELECT aa.id AS assignment_id, aa.client_brand_id, b.name AS client_name,
+              aa.status, aa.verified_at, aa.revoked_at, aa.created_at,
+              a.id AS ad_account_id, a.provider_asset_id, a.name AS ad_account_name,
+              a.business_id, a.currency, a.timezone_name
+       FROM agency_workspaces w
+       JOIN agency_ad_account_assignments aa ON aa.agency_id = w.agency_id
+       JOIN agency_meta_ad_accounts a
+         ON a.id = aa.agency_ad_account_id AND a.agency_id = w.agency_id
+       JOIN brands b ON b.brand_id = aa.client_brand_id
+       WHERE w.owner_brand_id = $1
+       ORDER BY aa.created_at DESC
+       LIMIT 500`,
+      [req.brand_id]
+    );
+    return res.json({ success: true, assignments: result.rows });
+  } catch (error) {
+    if (error.code === '42P01') return next(createError('AGENCY_SCHEMA_NOT_READY', 'Agency schema is not installed yet', 503));
+    return next(createError('AGENCY_ASSIGNMENTS_LOAD_FAILED', 'Agency assignments could not be loaded', 500));
+  }
+});
+
+router.post('/meta/agency/assignments', requireAdmin, async (req, res, next) => {
+  const { ad_account_id: adAccountId, client_brand_id: clientBrandId } = req.body || {};
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (typeof adAccountId !== 'string' || !uuid.test(adAccountId) ||
+      typeof clientBrandId !== 'string' || !uuid.test(clientBrandId)) {
+    return next(createError('VALIDATION_ERROR', 'Valid ad_account_id and client_brand_id are required', 400));
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const workspace = await client.query(
+      `SELECT agency_id FROM agency_workspaces
+       WHERE owner_brand_id = $1 AND status = 'active' FOR UPDATE`,
+      [req.brand_id]
+    );
+    if (!workspace.rows[0]) {
+      await client.query('ROLLBACK');
+      return next(createError('AGENCY_WORKSPACE_REQUIRED', 'An active agency workspace is required', 409));
+    }
+    const agencyId = workspace.rows[0].agency_id;
+    const account = await client.query(
+      `SELECT a.id, a.provider_asset_id, a.business_id
+       FROM agency_meta_ad_accounts a
+       JOIN agency_meta_connections c
+         ON c.id = a.connection_id AND c.agency_id = a.agency_id
+       WHERE a.id = $1 AND a.agency_id = $2 AND c.status = 'connected'
+         AND a.ownership_verified_at IS NOT NULL
+       FOR UPDATE OF a`,
+      [adAccountId, agencyId]
+    );
+    if (!account.rows[0]) {
+      await client.query('ROLLBACK');
+      return next(createError('AGENCY_AD_ACCOUNT_NOT_VERIFIED', 'This ad account is not verified and connected to this agency', 404));
+    }
+    const clientBrand = await client.query(
+      'SELECT brand_id FROM brands WHERE brand_id = $1 AND brand_id <> $2',
+      [clientBrandId, req.brand_id]
+    );
+    if (!clientBrand.rows[0]) {
+      await client.query('ROLLBACK');
+      return next(createError('AGENCY_CLIENT_NOT_FOUND', 'A separate existing client workspace is required', 404));
+    }
+    const saved = await client.query(
+      `INSERT INTO agency_ad_account_assignments
+       (agency_id, agency_ad_account_id, client_brand_id, status, assigned_by_user_id, verified_at, revoked_at)
+       VALUES ($1, $2, $3, 'active', $4, NOW(), NULL)
+       ON CONFLICT (agency_ad_account_id, client_brand_id)
+       DO UPDATE SET status = 'active', assigned_by_user_id = EXCLUDED.assigned_by_user_id,
+         verified_at = NOW(), revoked_at = NULL, updated_at = NOW()
+       RETURNING id, agency_id, agency_ad_account_id, client_brand_id, status, verified_at`,
+      [agencyId, adAccountId, clientBrandId, req.user.user_id]
+    );
+    await client.query(
+      `INSERT INTO agency_meta_audit_events
+       (agency_id, actor_user_id, event_type, outcome, client_brand_id, ad_account_id, metadata)
+       VALUES ($1, $2, 'agency_ad_account_assigned', 'success', $3, $4, $5::jsonb)`,
+      [agencyId, req.user.user_id, clientBrandId, adAccountId,
+        JSON.stringify({ provider_asset_id: account.rows[0].provider_asset_id, business_id: account.rows[0].business_id })]
+    );
+    await client.query('COMMIT');
+    return res.status(200).json({ success: true, assignment: saved.rows[0] });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (error.code === '23505') {
+      return next(createError('AGENCY_AD_ACCOUNT_ALREADY_ASSIGNED', 'This ad account is already actively assigned to another client', 409));
+    }
+    if (error.code === '42P01') return next(createError('AGENCY_SCHEMA_NOT_READY', 'Agency schema is not installed yet', 503));
+    return next(createError('AGENCY_ASSIGNMENT_FAILED', 'Agency ad account could not be assigned', 500));
+  } finally {
+    client.release();
+  }
+});
+
+router.delete('/meta/agency/assignments/:assignmentId', requireAdmin, async (req, res, next) => {
+  const assignmentId = req.params.assignmentId;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(assignmentId)) {
+    return next(createError('VALIDATION_ERROR', 'A valid assignment ID is required', 400));
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const updated = await client.query(
+      `UPDATE agency_ad_account_assignments aa
+       SET status = 'revoked', revoked_at = NOW(), updated_at = NOW()
+       FROM agency_workspaces w
+       WHERE aa.id = $1 AND aa.agency_id = w.agency_id
+         AND w.owner_brand_id = $2 AND aa.status <> 'revoked'
+       RETURNING aa.id, aa.agency_id, aa.client_brand_id, aa.agency_ad_account_id`,
+      [assignmentId, req.brand_id]
+    );
+    if (!updated.rows[0]) {
+      await client.query('ROLLBACK');
+      return next(createError('AGENCY_ASSIGNMENT_NOT_FOUND', 'Active assignment was not found for this agency', 404));
+    }
+    const row = updated.rows[0];
+    await client.query(
+      `INSERT INTO agency_meta_audit_events
+       (agency_id, actor_user_id, event_type, outcome, client_brand_id, ad_account_id)
+       VALUES ($1, $2, 'agency_ad_account_assignment_revoked', 'revoked', $3, $4)`,
+      [row.agency_id, req.user.user_id, row.client_brand_id, row.agency_ad_account_id]
+    );
+    await client.query('COMMIT');
+    return res.json({ success: true, revoked: true, assignment_id: row.id });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (error.code === '42P01') return next(createError('AGENCY_SCHEMA_NOT_READY', 'Agency schema is not installed yet', 503));
+    return next(createError('AGENCY_ASSIGNMENT_REVOKE_FAILED', 'Agency assignment could not be revoked', 500));
+  } finally {
+    client.release();
+  }
+});
+
 router.post('/meta/agency/start', metaOAuthStartLimiter, requireAdmin, async (req, res, next) => {
   let config;
   try { config = getMetaConfig(); } catch {
