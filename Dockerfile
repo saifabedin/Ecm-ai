@@ -12,4 +12,4 @@ ENV NODE_ENV=production
 ENV PORT=4000
 EXPOSE 4000
 
-CMD ["sh", "-c", "npm run migrate && node server.js"]
+CMD ["node", "server.js"]
