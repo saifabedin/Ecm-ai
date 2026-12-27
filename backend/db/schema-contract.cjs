@@ -272,8 +272,7 @@ const REQUIRED_DEFINITIONS = [
   { table: 'oauth_pending_connections', contains: 'jsonb_typeof(assets) = \'array\'' },
 ];
 
-async function readSchemaSnapshot(client) {
-  const tables = Object.keys(CORE_CONTRACT);
+async function readSchemaSnapshot(client, tables = Object.keys(CORE_CONTRACT)) {
   const [columns, indexes, constraints] = await Promise.all([
     client.query(
       `SELECT table_name, column_name, data_type, udt_name, is_nullable
@@ -378,7 +377,25 @@ async function assertExistingColumnTypes(client, tables = Object.keys(CORE_CONTR
   return result.rows;
 }
 
-function validateSchemaSnapshot(snapshot) {
+const INDEX_TABLE_PREFIXES = {
+  brands: ['idx_brands_'],
+  users: ['idx_users_'],
+  engine_jobs: ['idx_engine_jobs_'],
+  agent_logs: ['idx_agent_logs_'],
+  commands: ['idx_commands_'],
+  shared_memory: ['idx_shared_memory_'],
+  memory_conflicts: ['idx_conflicts_'],
+  memory_references: ['idx_refs_'],
+  oauth_states: ['idx_oauth_states_'],
+  oauth_connections: ['idx_oauth_connections_'],
+  oauth_assets: ['idx_oauth_assets_'],
+  oauth_audit_events: ['idx_oauth_audit_'],
+  oauth_ad_account_preferences: ['idx_oauth_ad_account_preferences_'],
+  oauth_pending_connections: ['idx_oauth_pending_connections_'],
+};
+
+function validateSchemaSnapshot(snapshot, tables = Object.keys(CORE_CONTRACT)) {
+  const selectedTables = new Set(tables);
   const errors = [];
   const columns = new Map(snapshot.columns.map(column => [
     column.table_name + '.' + column.column_name,
@@ -386,6 +403,7 @@ function validateSchemaSnapshot(snapshot) {
   ]));
 
   for (const [table, expectedColumns] of Object.entries(CORE_CONTRACT)) {
+    if (!selectedTables.has(table)) continue;
     for (const [columnName, expected] of Object.entries(expectedColumns)) {
       const key = table + '.' + columnName;
       const actual = columns.get(key);
@@ -401,35 +419,42 @@ function validateSchemaSnapshot(snapshot) {
   }
 
   const indexes = new Set(snapshot.indexes);
-  for (const indexName of REQUIRED_INDEXES) {
+  const requiredIndexes = REQUIRED_INDEXES.filter(indexName =>
+    Object.entries(INDEX_TABLE_PREFIXES).some(([table, prefixes]) =>
+      selectedTables.has(table) && prefixes.some(prefix => indexName.startsWith(prefix))));
+  for (const indexName of requiredIndexes) {
     if (!indexes.has(indexName)) errors.push('Missing required index ' + indexName);
   }
 
   const constraints = new Set(snapshot.constraints.map(item => item.table_name + '.' + item.constraint_name));
   for (const required of REQUIRED_CONSTRAINTS) {
+    if (!selectedTables.has(required.table)) continue;
     if (!constraints.has(required.table + '.' + required.name)) {
       errors.push('Missing required constraint ' + required.table + '.' + required.name);
     }
   }
 
   for (const required of REQUIRED_DEFINITIONS) {
+    if (!selectedTables.has(required.table)) continue;
     const found = snapshot.constraints.some(item =>
       item.table_name === required.table && item.definition.includes(required.contains));
     if (!found) errors.push('Missing required constraint definition on ' + required.table + ': ' + required.contains);
   }
 
-  const tenantCheck = snapshot.constraints.find(item =>
-    item.table_name === 'shared_memory' && item.constraint_name === 'shared_memory_tenant_id_real_check');
-  if (tenantCheck && (!/global/.test(tenantCheck.definition) || !/default/.test(tenantCheck.definition))) {
-    errors.push('shared_memory tenant constraint does not reject both global and default sentinels');
+  if (selectedTables.has('shared_memory')) {
+    const tenantCheck = snapshot.constraints.find(item =>
+      item.table_name === 'shared_memory' && item.constraint_name === 'shared_memory_tenant_id_real_check');
+    if (tenantCheck && (!/global/.test(tenantCheck.definition) || !/default/.test(tenantCheck.definition))) {
+      errors.push('shared_memory tenant constraint does not reject both global and default sentinels');
+    }
   }
 
   return errors;
 }
 
-async function assertDatabaseSchemaContract(client) {
-  const snapshot = await readSchemaSnapshot(client);
-  const errors = validateSchemaSnapshot(snapshot);
+async function assertDatabaseSchemaContract(client, tables = Object.keys(CORE_CONTRACT)) {
+  const snapshot = await readSchemaSnapshot(client, tables);
+  const errors = validateSchemaSnapshot(snapshot, tables);
   if (errors.length) {
     throw new Error('Database schema drift detected: ' + errors.join('; '));
   }
