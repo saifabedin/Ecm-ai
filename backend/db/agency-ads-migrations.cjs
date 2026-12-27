@@ -137,9 +137,10 @@ const steps = [
   },
   {
     name: 'prevent one agency ad account from serving multiple active clients',
-    sql: `CREATE UNIQUE INDEX IF NOT EXISTS idx_agency_ad_account_one_active_client
+    sql: `DROP INDEX IF EXISTS public.idx_agency_ad_account_one_active_client;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_agency_ad_account_one_active_client
       ON public.agency_ad_account_assignments(agency_ad_account_id)
-      WHERE status = 'active'`,
+      WHERE status IN ('pending', 'active')`,
   },
   {
     name: 'index agency client assignments',
