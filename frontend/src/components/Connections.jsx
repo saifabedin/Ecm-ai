@@ -311,7 +311,7 @@ export default function Connections() {
                             Management
                             <select className="mt-1 w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 p-2" value={accountPreferences[asset.provider_asset_id]?.management_mode || 'customer_managed'} onChange={event => updateAccountPreference(asset.provider_asset_id, 'management_mode', event.target.value)}>
                               <option value="customer_managed">Customer manages</option>
-                              <option value="agency_managed">FixMyLeads agency manages</option>
+                              <option value="agency_managed">Agency manages</option>
                             </select>
                           </label>
                           <label className="text-xs text-gray-600 dark:text-gray-300">
@@ -377,7 +377,7 @@ export default function Connections() {
             value={calLink}
             onChange={e => setCalLink(e.target.value)}
           />
-          <p className="text-xs text-gray-400 mt-1">Appointments will be booked on this link</p>
+          <p className="text-xs text-gray-400 mt-1">Saved as workspace information only; booking integration is not active yet.</p>
         </div>
         <button onClick={save} disabled={saving} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 rounded-xl disabled:opacity-50">
           {saving ? 'Saving...' : saved ? 'Saved!' : 'Save Connections'}
