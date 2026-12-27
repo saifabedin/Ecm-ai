@@ -100,6 +100,20 @@ test('Meta campaign write engines are blocked before persistence unless explicit
   assert.equal(triggerCalls, 0);
 });
 
+test('enabled campaign write engines still require a workspace administrator', async () => {
+  const dispatch = createEngineJobDispatcher({
+    createJobId: () => JOB_ID,
+    isCampaignWritesEnabled: () => true,
+    queryFn: async () => { throw new Error('database must not be called'); },
+    triggerFn: async () => { throw new Error('webhook must not be called'); },
+  });
+
+  await assert.rejects(
+    dispatch({ slug: 'campaign-activate', brand_id: BRAND_ID, actorRole: 'user' }),
+    error => error.status === 403 && error.error_code === 'CAMPAIGN_WRITES_ADMIN_REQUIRED',
+  );
+});
+
 test('Meta campaign write engines can only be enabled by an explicit platform flag', async () => {
   const calls = [];
   const dispatch = createEngineJobDispatcher({
@@ -109,7 +123,7 @@ test('Meta campaign write engines can only be enabled by an explicit platform fl
     triggerFn: async (...args) => { calls.push({ kind: 'trigger', args }); },
   });
 
-  const result = await dispatch({ slug: 'campaign-activate', brand_id: BRAND_ID });
+  const result = await dispatch({ slug: 'campaign-activate', brand_id: BRAND_ID, actorRole: 'admin' });
   assert.equal(result.status, 'queued');
   assert.equal(calls.length, 2);
   assert.equal(calls[0].kind, 'db');
