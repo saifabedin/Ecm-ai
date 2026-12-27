@@ -1,149 +1,54 @@
-# ECM-AI-OS PROJECT CONTEXT
+# FixMyLeads / ECM-AI repository instructions
 
-## MAIN PROJECT
+This file is the operational source of truth for AI-assisted changes in this repository. Repository: `saifabedin/Ecm-ai`.
 
-Path:
-/home/ubuntu/ecm-ai-os
+## Active runtime
 
-This is a multi-tenant AI SaaS platform being prepared for production EC2 deployment.
+- API entrypoint: `server.js` → `src/app.js` → `src/routes/index.js`.
+- Frontend entrypoint: `frontend/src/main.jsx` (React/Vite).
+- Database: Neon PostgreSQL. Tenant identity is UUID `brand_id`.
+- API execution: `src/services/engineJobs.js` persists jobs and dispatches configured provider webhooks through `ENGINE_WEBHOOKS_JSON`; callbacks update `engine_jobs`.
+- Meta OAuth: `src/routes/integrations.js` and `src/services/metaOAuth.js`. Tokens are encrypted; do not log tokens, app secrets, authorization codes, or raw provider payloads.
+- PM2 runs the API only. The legacy BullMQ worker is quarantined and must not be enabled until it is migrated to the UUID `brand_id` contract.
+- There is no active MCP service.
 
-Current architecture:
+## Tenant and security rules
 
-* Node.js backend
-* Express API
-* BullMQ worker queue
-* Redis
-* Neon PostgreSQL
-* PM2 runtime
-* React/Vite frontend
-* Multi-engine AI orchestration system
+- Every protected request must authenticate the JWT, resolve `req.brand_id`, and verify tenant ownership.
+- Every tenant-owned database read/write must be scoped by `brand_id`.
+- Never trust `X-Brand-ID`, query/body tenant IDs, or client IP headers as proof of identity.
+- Campaign write engines remain disabled unless Meta permissions are approved and `META_CAMPAIGN_WRITES_ENABLED=true`; even then, only workspace admins may dispatch them.
+- Keep OAuth tokens and credentials server-side. Never expose secrets in frontend code, responses, logs, commits, or screenshots.
+- Do not broaden CORS, weaken auth, disable tenant checks, or remove migration/schema guards to make a test pass.
 
-## CURRENT STATUS
+## Database and migrations
 
-Working:
+- Runtime uses `DATABASE_URL` (pooled connection).
+- Schema migrations require a direct Neon connection via `NEON_DATABASE_URL`; do not put a privileged migration URL in the API runtime environment.
+- Use forward-only migrations. Never edit a migration version already recorded in `schema_migrations`.
+- Active migration commands: `npm run migrate` and `npm run migrate:shared-memory`.
+- `migrate:saas` is legacy integer-tenant migration code; do not run it against the UUID-brand application schema.
+- Verify schema contracts before reconciling historical checksums.
 
-* PM2 services active
-* Redis connected
-* Neon PostgreSQL connected
-* Worker queue processing
-* Auth middleware functional
-* Frontend/backend routing working
-* Health endpoint working
-* Orchestrator queue flow functional
+## Development and verification
 
-Main running services:
+```bash
+npm ci
+npm test
+npm run lint
+npm run check:syntax
+npm run db:verify-schema
+cd frontend && npm ci && npm run build
+```
 
-* ecm-api-staging
-* ecm-worker-staging
+- CI must cover backend tests, frontend build, frontend undefined-global lint, dependency audit gates, and staging smoke checks.
+- Keep customer/tenant data isolated. Add tests for both same-tenant access and cross-tenant denial.
+- Use staging for verification. Production remains untouched unless the user explicitly authorizes a production release.
 
-Current API port:
-5000
+## Change discipline
 
-## CORE SYSTEM FLOW
-
-Frontend
-→ API
-→ Orchestrator
-→ BullMQ Queue
-→ Worker
-→ Master Agent
-→ AI Engines
-→ Database/Output
-
-## IMPORTANT ACTIVE COMPONENTS
-
-Backend:
-
-* backend/api-server.cjs
-* backend/orchestrator/*
-* backend/queues/worker.cjs
-* backend/middleware/*
-* backend/db/*
-* backend/engines/*
-
-Frontend:
-
-* frontend/
-
-PM2:
-
-* ecosystem.config.js
-* ecosystem.staging.config.js
-
-## VIDEO ENGINE GOAL
-
-Primary focus now:
-advanced cinematic AI short-form video generation.
-
-Target quality:
-
-* 45-60 sec
-* 9:16 reels/tiktok
-* avatar intro
-* cinematic AI voiceover
-* synced b-roll
-* subtitles
-* motion text
-* SFX
-* background music
-* FFmpeg cinematic transitions
-* export optimized mp4
-
-Current integrations:
-
-* ElevenLabs
-* D-ID
-* Pexels
-* FFmpeg
-
-Main files:
-
-* backend/engines/engine4-video.cjs
-* backend/engines/engine4-video-upgraded.cjs
-
-## IMPORTANT RULES
-
-DO NOT:
-
-* break worker/runtime flow
-* restart PM2 unless required
-* delete files without verification
-* rewrite entire architecture
-* create unnecessary duplicate engines
-* overwrite working configs
-* kill active ports blindly
-
-ALWAYS:
-
-* analyze before editing
-* preserve backward compatibility
-* work modularly
-* use safe incremental upgrades
-* verify dependencies before cleanup
-* prefer merging over duplicating
-* keep production stability first
-
-## CURRENT PRIORITY ORDER
-
-1. verify architecture/runtime
-2. optimize video engine
-3. improve render quality
-4. frontend integration verification
-5. production deployment hardening
-6. cleanup duplicate/unnecessary files
-7. SSL/domain/reverse proxy
-8. monitoring/logging/security
-
-## EXPECTED OUTPUT STYLE
-
-Always provide:
-
-* VERIFIED WORKING
-* REAL BLOCKERS
-* EXACT FILES
-* SAFE IMPLEMENTATION PLAN
-* SAFEST NEXT STEP
-
-Avoid vague explanations.
-Avoid rewriting unrelated systems.
-Focus on production-safe implementation.
+- Audit before editing. Identify the active runtime path before modifying a file.
+- Prefer small reversible changes with tests.
+- Do not delete legacy code until import, runtime, script, Docker, and deployment references have been checked.
+- Do not claim an endpoint, workflow, OAuth connection, or deployment works unless it was actually tested.
+- Update this file and README when architecture or operational commands change.
