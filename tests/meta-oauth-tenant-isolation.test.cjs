@@ -93,6 +93,53 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
     const assetsBodyA = await assetsA.json();
     assert.deepEqual(assetsBodyA.assets.map(asset => asset.provider_asset_id), ['act_10001']);
 
+    const preferenceSave = await fetch(base + '/meta/assets', {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${tokenA}`,
+        'x-brand-id': brandA,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        connection_id: connectionA,
+        asset_ids: ['act_10001'],
+        account_preferences: [{
+          provider_asset_id: 'act_10001',
+          management_mode: 'agency_managed',
+          billing_owner: 'customer',
+        }],
+      }),
+    });
+    assert.equal(preferenceSave.status, 200);
+    assert.equal((await preferenceSave.json()).preferences_saved, 1);
+    const preferenceRow = await client.query(
+      'SELECT management_mode, billing_owner FROM oauth_ad_account_preferences WHERE brand_id = $1 AND provider_asset_id = $2',
+      [brandA, 'act_10001']
+    );
+    assert.deepEqual(preferenceRow.rows[0], {
+      management_mode: 'agency_managed',
+      billing_owner: 'customer',
+    });
+
+    const unverifiedAgencyBilling = await fetch(base + '/meta/assets', {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${tokenA}`,
+        'x-brand-id': brandA,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        connection_id: connectionA,
+        asset_ids: ['act_10001'],
+        account_preferences: [{
+          provider_asset_id: 'act_10001',
+          management_mode: 'agency_managed',
+          billing_owner: 'agency',
+        }],
+      }),
+    });
+    assert.equal(unverifiedAgencyBilling.status, 403);
+
     const mismatch = await fetch(base + '/meta/status', {
       headers: { authorization: `Bearer ${tokenA}`, 'x-brand-id': brandB },
     });
