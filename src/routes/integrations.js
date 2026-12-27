@@ -503,7 +503,22 @@ router.get('/meta/status', async (req, res, next) => {
       }
     }
     const metaConfig = metaConfigOrNull();
-    return res.json({ success: true, enabled: Boolean(metaConfig), agency_billing_available: Boolean(metaConfig?.agencyBusinessId), connections });
+    const agencyOwnedAccountCount = metaConfig?.agencyBusinessId
+      ? assetsResult.rows.filter(asset =>
+          asset.asset_type === 'ad_account' &&
+          asset.metadata?.business_id === metaConfig.agencyBusinessId
+        ).length
+      : 0;
+    return res.json({
+      success: true,
+      enabled: Boolean(metaConfig),
+      // A configured Business ID alone is not proof that the agency owns an
+      // accessible ad account. Only expose agency billing when Meta asset
+      // discovery returned at least one account owned by that Business.
+      agency_billing_available: agencyOwnedAccountCount > 0,
+      agency_owned_account_count: agencyOwnedAccountCount,
+      connections,
+    });
   } catch {
     return next(createError('INTEGRATION_STATUS_FAILED', 'Integration status could not be loaded', 500));
   }
