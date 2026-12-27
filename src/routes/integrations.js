@@ -472,10 +472,11 @@ router.get('/meta/status', async (req, res, next) => {
       [req.brand_id]
     );
     const connections = connectionsResult.rows.map(publicConnection);
+    let assetsRows = [];
     if (connections.length) {
       const assetsResult = await query(
         `SELECT a.id, a.connection_id, a.provider_asset_id, a.asset_type, a.name, a.currency,
-                a.timezone_name, a.provider_status, a.selected,
+                a.timezone_name, a.provider_status, a.selected, a.metadata,
                 COALESCE(p.management_mode, 'customer_managed') AS management_mode,
                 COALESCE(p.billing_owner, 'customer') AS billing_owner
          FROM oauth_assets a
@@ -486,8 +487,9 @@ router.get('/meta/status', async (req, res, next) => {
          ORDER BY a.asset_type, a.name ASC`,
         [req.brand_id]
       );
+      assetsRows = assetsResult.rows;
       const byId = new Map(connections.map(connection => [connection.id, connection]));
-      for (const asset of assetsResult.rows) {
+      for (const asset of assetsRows) {
         byId.get(asset.connection_id)?.assets.push({
           id: asset.id,
           provider_asset_id: asset.provider_asset_id,
@@ -504,7 +506,7 @@ router.get('/meta/status', async (req, res, next) => {
     }
     const metaConfig = metaConfigOrNull();
     const agencyOwnedAccountCount = metaConfig?.agencyBusinessId
-      ? assetsResult.rows.filter(asset =>
+      ? assetsRows.filter(asset =>
           asset.asset_type === 'ad_account' &&
           asset.metadata?.business_id === metaConfig.agencyBusinessId
         ).length
