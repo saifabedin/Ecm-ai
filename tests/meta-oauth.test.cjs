@@ -19,6 +19,7 @@ const {
   buildMetaAuthorizationUrl,
   normalizeMetaAccount,
   buildFrontendResultUrl,
+  buildFrontendCompletionUrl,
 } = require('../src/services/metaOAuth');
 
 const key = crypto.randomBytes(32);
@@ -150,6 +151,14 @@ test('Meta account normalization keeps bounded fields and does not retain access
   });
   assert.equal(JSON.stringify(result).includes('must-not-be-stored'), false);
   assert.deepEqual(META_REQUIRED_SCOPES, ['ads_read', 'business_management', 'pages_show_list', 'pages_read_engagement', 'instagram_basic']);
+});
+
+test('OAuth completion ticket returns to the SPA without exposing provider tokens', () => {
+  const ticket = 'a'.repeat(43);
+  const url = new URL(buildFrontendCompletionUrl({ frontendUrl: 'https://app.example.test' }, ticket));
+  assert.equal(url.origin, 'https://app.example.test');
+  assert.equal(url.hash, '#/connections?meta=complete&ticket=' + ticket);
+  assert.throws(() => buildFrontendCompletionUrl({ frontendUrl: 'https://app.example.test' }, 'short'), /Invalid OAuth completion ticket/);
 });
 
 test('OAuth callback returns to the SPA hash route with encoded result parameters', () => {
