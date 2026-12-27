@@ -2,6 +2,14 @@ import React, { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { apiFetch } from '../utils/api.js'
 
+const META_BROWSER_NONCE_KEY = 'ecm_meta_oauth_browser_nonce'
+
+function createBrowserNonce() {
+  const bytes = new Uint8Array(32)
+  window.crypto.getRandomValues(bytes)
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
 export default function Connections() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [whatsapp, setWhatsapp] = useState('')
@@ -84,11 +92,36 @@ export default function Connections() {
     return () => { active = false }
   }, [])
 
+  async function finishMetaConnection(ticket) {
+    const browserNonce = window.sessionStorage.getItem(META_BROWSER_NONCE_KEY)
+    if (!browserNonce) {
+      setNotice('Meta returned in a different browser session. Start Connect Meta again in this same browser.')
+      return
+    }
+    try {
+      const result = await apiFetch('/api/integrations/meta/complete', {
+        method: 'POST',
+        body: JSON.stringify({ ticket, browser_nonce: browserNonce }),
+      })
+      window.sessionStorage.removeItem(META_BROWSER_NONCE_KEY)
+      setNotice(`Meta connected. ${result.asset_count || 0} business assets found; choose the ad accounts to enable.`)
+      await loadMetaStatus()
+    } catch (error) {
+      window.sessionStorage.removeItem(META_BROWSER_NONCE_KEY)
+      setNotice(error.message || 'Meta connection could not be finalized. Start a fresh connection.')
+    }
+  }
+
   useEffect(() => {
     const result = searchParams.get('meta')
     const reason = searchParams.get('reason')
-    if (result === 'connected') setNotice('Meta successfully connected. Select the ad accounts you want ECM-AI to use.')
+    if (result === 'complete') {
+      const ticket = searchParams.get('ticket')
+      if (ticket) finishMetaConnection(ticket)
+      else setNotice('Meta completion ticket is missing. Start a fresh connection.')
+    }
     if (result === 'error') {
+      window.sessionStorage.removeItem(META_BROWSER_NONCE_KEY)
       const messages = {
         invalid_state: 'The Meta login session could not be verified. Please try again.',
         expired_or_used_state: 'The Meta login request expired or was already used. Please reconnect.',
@@ -101,7 +134,7 @@ export default function Connections() {
     }
     if (result) {
       setSearchParams({}, { replace: true })
-      loadMetaStatus()
+      if (result !== 'complete') loadMetaStatus()
     }
   }, [searchParams, setSearchParams])
 
@@ -122,12 +155,18 @@ export default function Connections() {
     setMetaConnecting(true)
     setNotice('')
     try {
-      const result = await apiFetch('/api/integrations/meta/start', { method: 'POST' })
+      const browserNonce = createBrowserNonce()
+      window.sessionStorage.setItem(META_BROWSER_NONCE_KEY, browserNonce)
+      const result = await apiFetch('/api/integrations/meta/start', {
+        method: 'POST',
+        body: JSON.stringify({ browser_nonce: browserNonce }),
+      })
       if (!result.authorization_url || !result.authorization_url.startsWith('https://www.facebook.com/')) {
         throw new Error('Meta returned an invalid authorization URL.')
       }
       window.location.assign(result.authorization_url)
     } catch (error) {
+      window.sessionStorage.removeItem(META_BROWSER_NONCE_KEY)
       setNotice(error.message || 'Meta authorization could not be started.')
       setMetaConnecting(false)
     }
