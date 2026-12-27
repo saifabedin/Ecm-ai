@@ -698,7 +698,7 @@ router.post('/meta/agency/complete', requireAdmin, async (req, res, next) => {
       asset && asset.assetType === 'ad_account' &&
       asset.metadata?.agency_ownership_verified === true &&
       typeof asset.providerAssetId === 'string' && /^act_\d+$/.test(asset.providerAssetId) &&
-      typeof asset.metadata?.business_id === 'string' && /^\\d+$/.test(asset.metadata.business_id)
+      typeof asset.metadata?.business_id === 'string' && /^\d+$/.test(asset.metadata.business_id)
     );
     for (const asset of verifiedAccounts) {
       await client.query(
