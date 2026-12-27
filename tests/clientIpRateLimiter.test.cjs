@@ -6,43 +6,48 @@ const {
   getEngineRateLimitKey
 } = require('../src/middleware/rateLimiter');
 
-describe('Client IP rate-limit keys behind Render', () => {
-  it('uses a valid CF-Connecting-IP value instead of the shared proxy IP', () => {
+describe('Rate-limit identity uses trusted proxy-derived IP and authenticated tenant context', () => {
+  it('ignores caller-supplied CF-Connecting-IP and uses Express req.ip', () => {
     const req = {
       headers: { 'cf-connecting-ip': '203.0.113.10' },
-      ip: '10.0.0.8'
-    };
-    assert.equal(getClientIp(req), '203.0.113.10');
-  });
-
-  it('ignores an invalid forwarded IP and falls back to the socket IP', () => {
-    const req = {
-      headers: { 'cf-connecting-ip': 'not-an-ip' },
       ip: '10.0.0.8'
     };
     assert.equal(getClientIp(req), '10.0.0.8');
   });
 
-  it('keeps brand-scoped global limits keyed by brand ID', () => {
-    const req = {
-      headers: { 'x-brand-id': 'brand-123', 'cf-connecting-ip': '203.0.113.10' },
-      ip: '10.0.0.8'
-    };
-    assert.equal(getGlobalRateLimitKey(req), 'brand-123');
-  });
-
-  it('uses the real client IP for global requests without a brand ID', () => {
+  it('falls back to the socket IP only when Express has no resolved client IP', () => {
     const req = {
       headers: { 'cf-connecting-ip': '203.0.113.10' },
-      ip: '10.0.0.8'
+      socket: { remoteAddress: '10.0.0.9' }
     };
-    assert.equal(getGlobalRateLimitKey(req), '203.0.113.10');
+    assert.equal(getClientIp(req), '10.0.0.9');
   });
 
-  it('uses the real client IP for engine requests without a brand ID', () => {
+  it('does not let an unauthenticated X-Brand-ID header create a new global rate-limit bucket', () => {
+    const first = {
+      headers: { 'x-brand-id': 'tenant-attacker-controlled-a' },
+      ip: '203.0.113.10'
+    };
+    const second = {
+      headers: { 'x-brand-id': 'tenant-attacker-controlled-b' },
+      ip: '203.0.113.10'
+    };
+    assert.equal(getGlobalRateLimitKey(first), getGlobalRateLimitKey(second));
+  });
+
+  it('uses the verified brand context for authenticated engine limits', () => {
     const req = {
-      headers: { 'cf-connecting-ip': '203.0.113.10' },
-      ip: '10.0.0.8'
+      headers: { 'x-brand-id': 'spoofed-brand' },
+      brand_id: 'verified-brand',
+      ip: '203.0.113.10'
+    };
+    assert.equal(getEngineRateLimitKey(req), 'verified-brand');
+  });
+
+  it('uses the trusted client IP when no verified brand context exists', () => {
+    const req = {
+      headers: { 'x-brand-id': 'spoofed-brand' },
+      ip: '203.0.113.10'
     };
     assert.equal(getEngineRateLimitKey(req), '203.0.113.10');
   });
