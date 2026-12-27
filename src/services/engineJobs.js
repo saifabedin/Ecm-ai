@@ -13,6 +13,7 @@ function createEngineJobDispatcher({
   createJobId = uuidv4,
   loggerInstance = logger,
   getCallbackSecret = () => process.env.ENGINE_CALLBACK_SECRET,
+  isCampaignWritesEnabled = () => process.env.META_CAMPAIGN_WRITES_ENABLED === 'true',
 } = {}) {
   return async function dispatchEngineJob({ slug, brand_id, payload = {}, initiated_by = null } = {}) {
     if (typeof brand_id !== 'string' || !UUID_V4_RE.test(brand_id)) {
@@ -20,6 +21,18 @@ function createEngineJobDispatcher({
     }
     if (typeof slug !== 'string' || !Object.prototype.hasOwnProperty.call(WEBHOOK_MAP, slug)) {
       throw new TypeError('A registered engine slug is required to dispatch an engine job');
+    }
+    const campaignWriteEngines = new Set([
+      'ads-management',
+      'campaign-creator',
+      'campaign-activate',
+      'optimization-spider',
+    ]);
+    if (campaignWriteEngines.has(slug) && !isCampaignWritesEnabled()) {
+      const error = new Error('Campaign write operations are disabled until Meta grants the required permissions and the platform is explicitly enabled.');
+      error.status = 403;
+      error.error_code = 'CAMPAIGN_WRITES_DISABLED';
+      throw error;
     }
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
       throw new TypeError('Engine job payload must be a JSON object');
