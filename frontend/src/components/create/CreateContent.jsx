@@ -24,19 +24,20 @@ export default function CreateContent() {
 
   /* ─── State ─── */
   const [prompt, setPrompt] = useState(
-    'Create a short-form video script promoting professional teeth whitening services. The content should educate viewers on why professional whitening is safer and more effective than DIY methods. Include a compelling hook, key benefits, and a clear call to action for booking.'
+    'Create engaging social media content for my business. Include a compelling hook, useful information, a clear call to action, and a platform-appropriate caption.'
   )
   const [inputs, setInputs] = useState({
-    clinicName: 'BrightSmile Dental',
-    location: 'Los Angeles, CA',
-    audience: 'young-adults',
-    goal: 'bookings',
+    clinicName: '',
+    location: '',
+    audience: 'general',
+    goal: 'awareness',
     tone: 'friendly',
     avatarImage: null,
   })
   const [selectedPlatform, setSelectedPlatform] = useState('instagram')
   const [generatedContent, setGeneratedContent] = useState(null)
   const [isGenerating, setIsGenerating] = useState(false)
+  const [generationError, setGenerationError] = useState('')
   const [caption, setCaption] = useState('')
   const [copiedCaption, setCopiedCaption] = useState(false)
   const [copiedScript, setCopiedScript] = useState(false)
@@ -106,6 +107,7 @@ export default function CreateContent() {
 
   const handleGenerate = useCallback(async () => {
     setIsGenerating(true)
+    setGenerationError('')
     try {
       const payload = {
         jobType: 'research',
@@ -136,6 +138,7 @@ export default function CreateContent() {
         setCaption(content.caption || '')
       }
     } catch (err) {
+      setGenerationError(err.message || 'Content generation failed. Please try again.')
       console.error('Generation failed:', err)
     } finally {
       setIsGenerating(false)
@@ -175,6 +178,7 @@ export default function CreateContent() {
         setCaption(content.caption || '')
       }
     } catch (err) {
+      setGenerationError(err.message || 'Content regeneration failed. Please try again.')
       console.error('Regeneration failed:', err)
     } finally {
       setIsGenerating(false)
@@ -201,7 +205,14 @@ const handleSaveDraft = useCallback(async () => {
         platform: selectedPlatform,
         title: (draftTitle || generatedContent?.hook || ('Untitled ' + selectedPlatform + ' draft')).trim().slice(0, 200),
         caption: caption || generatedContent?.caption || '',
-        content: { prompt, inputs, generatedContent },
+        content: {
+          prompt,
+          inputs: {
+            ...inputs,
+            avatarImage: typeof inputs.avatarImage === 'string' && inputs.avatarImage.startsWith('data:') ? null : inputs.avatarImage,
+          },
+          generatedContent,
+        },
         status: 'draft',
       }
       const url = selectedDraftId
@@ -216,8 +227,8 @@ const handleSaveDraft = useCallback(async () => {
       setSelectedDraftId(saved.id)
       setDraftTitle(saved.title || draft.title)
       setSavedDraft(true)
-      setDraftNotice('Draft saved to this workspace.')
       await loadDrafts()
+      setDraftNotice('Draft saved to this workspace.')
       window.setTimeout(() => setSavedDraft(false), 2500)
     } catch (error) {
       setSavedDraft(false)
@@ -337,6 +348,7 @@ const handleSaveDraft = useCallback(async () => {
                 <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Live Preview</span>
               </div>
               <PlatformSelector selected={selectedPlatform} onSelect={setSelectedPlatform} />
+              {generationError && <p className="mt-3 text-sm text-red-600" role="alert">{generationError}</p>}
               <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="content-draft-title" className="block mb-1.5 text-xs font-semibold text-gray-500 dark:text-gray-400">Draft name</label>
