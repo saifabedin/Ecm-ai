@@ -79,13 +79,14 @@ export default function ContentCalendar() {
   /* ─── State ─── */
   const [currentYear, setCurrentYear] = useState(today.getFullYear())
   const [currentMonth, setCurrentMonth] = useState(today.getMonth())
-  const [scheduledPosts, setScheduledPosts] = useState(initialScheduled)
+  const [scheduledPosts, setScheduledPosts] = useState([])
   const [drafts, setDrafts] = useState([])
   const [modalOpen, setModalOpen] = useState(false)
   const [selectedDate, setSelectedDate] = useState(null)
   const [draggedDraft, setDraggedDraft] = useState(null)
   const [detailPost, setDetailPost] = useState(null)
   const [detailDraft, setDetailDraft] = useState(null)
+  const [calendarNotice, setCalendarNotice] = useState('')
 
   // Schedule form state
   const [scheduleForm, setScheduleForm] = useState({
@@ -117,41 +118,22 @@ export default function ContentCalendar() {
 
   /* ─── Data loading ─── */
 useEffect(() => {
-const loadScheduledPosts = async () => {
-try {
-const result = await apiFetch('/api/scheduled-posts');
-const loadedScheduledPosts = result.scheduledPosts.map(post => ({
-id: post.id,
-platform: post.platform,
-time: post.scheduled_time,
-caption: post.caption,
-date: post.scheduled_date
-}));
-setScheduledPosts(loadedScheduledPosts);
-} catch (err) {
-console.error('Failed to load scheduled posts:', err);
-}
-};
-loadScheduledPosts();
-}, []);
-
-useEffect(() => {
-const loadDrafts = async () => {
-try {
-const result = await apiFetch('/api/drafts');
-const loadedDrafts = result.drafts.map(draft => ({
-id: draft.id,
-caption: draft.caption,
-platform: draft.platform,
-}));
-setDrafts(loadedDrafts);
-} catch (err) {
-console.error('Failed to load drafts:', err);
-}
-};
-loadDrafts();
-}, []);
-
+  let active = true
+  apiFetch('/api/content/drafts?limit=100')
+    .then(result => {
+      if (!active) return
+      setDrafts((result.drafts || []).map(draft => ({
+        id: draft.id,
+        title: draft.title,
+        caption: draft.caption,
+        platform: draft.platform,
+      })))
+    })
+    .catch(error => {
+      if (active) setCalendarNotice(error.message || 'Saved drafts could not be loaded.')
+    })
+  return () => { active = false }
+}, [])
 /* ─── Navigation ─── */
   const prevMonth = () => {
     if (currentMonth === 0) { setCurrentMonth(11); setCurrentYear(y => y - 1) }
@@ -166,74 +148,26 @@ loadDrafts();
   /* ─── Drag & Drop ─── */
   const handleDragStart = (draft) => { setDraggedDraft(draft) }
   const handleDragOver = (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move' }
-  const handleDrop = (e, dk) => {
+  const handleDrop = (e) => {
     e.preventDefault()
-    if (!draggedDraft) return
-    setSelectedDate(dk)
-    setScheduleForm({ platform: draggedDraft.platform, time: '10:00', caption: draggedDraft.caption })
-    setModalOpen(true)
+    setCalendarNotice('Post scheduling is not enabled yet. Your saved drafts remain available here.')
+    setDraggedDraft(null)
   }
   const handleDragEnd = () => { setDraggedDraft(null) }
 
   /* ─── Cell click → open scheduler ─── */
-  const handleCellClick = (dk) => {
-    setSelectedDate(dk)
-    setScheduleForm({ platform: 'instagram', time: '10:00', caption: '' })
-    setModalOpen(true)
-  }
+  const handleCellClick = () => setCalendarNotice('Post scheduling is not enabled yet. Your saved drafts remain available here.')
 
-  /* ─── Schedule post ─── */
+  /* Scheduling stays disabled until a durable scheduler and publisher are connected. */
   const handleSchedule = async () => {
-    const timeHour = parseInt(scheduleForm.time.split(':')[0])
-    const ampm = timeHour >= 12 ? 'PM' : 'AM'
-    const displayHour = timeHour > 12 ? timeHour - 12 : (timeHour === 0 ? 12 : timeHour)
-    const mins = scheduleForm.time.split(':')[1]
-
-    // Prepare data for backend
-    const scheduledPost = {
-      platform: scheduleForm.platform,
-      caption: scheduleForm.caption,
-      scheduled_date: selectedDate,
-      scheduled_time: scheduleForm.time,
-      status: 'scheduled'
-    };
-
-try {
-const result = await apiFetch('/api/scheduled-posts', {
-method: 'POST',
-body: JSON.stringify({ scheduledPost }),
-});
-if (result.success) {
-const newPost = {
-id: result.id,
-platform: scheduleForm.platform,
-time: `${displayHour}:${mins} ${ampm}`,
-caption: scheduleForm.caption,
-date: selectedDate,
-}
-setScheduledPosts(prev => [...prev, newPost])
-if (draggedDraft) {
-setDrafts(prev => prev.filter(d => d.id !== draggedDraft.id))
-setDraggedDraft(null)
-}
-setModalOpen(false)
-}
-} catch (err) {
-console.error('Failed to save scheduled post:', err);
-}
+    setCalendarNotice('Post scheduling is not enabled yet. Your saved drafts remain available here.')
+    setModalOpen(false)
   }
 
-  /* ─── Delete scheduled post ─── */
-const handleDeletePost = async (postId) => {
-try {
-await apiFetch(`/api/scheduled-posts/${postId}`, { method: 'DELETE' });
-setScheduledPosts(prev => prev.filter(p => p.id !== postId));
-setDetailPost(null);
-} catch (err) {
-console.error('Failed to delete scheduled post:', err);
-}
-}
-
+  const handleDeletePost = async () => {
+    setCalendarNotice('There are no scheduled posts to remove.')
+    setDetailPost(null)
+  }
   /* ─── Shared style tokens ─── */
   const inputClass = "h-11 w-full rounded-xl border border-gray-200 bg-white px-4 text-sm text-gray-800 shadow-theme-xs placeholder:text-gray-400 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/10 dark:border-gray-800 dark:bg-white/[0.03] dark:text-white/90 dark:placeholder:text-white/30 dark:focus:border-brand-500"
   const selectClass = "h-11 w-full rounded-xl border border-gray-200 bg-white px-4 text-sm text-gray-800 shadow-theme-xs focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/10 dark:border-gray-800 dark:bg-white/[0.03] dark:text-white/90 dark:focus:border-brand-500 appearance-none cursor-pointer"
@@ -247,16 +181,18 @@ console.error('Failed to delete scheduled post:', err);
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Plan, schedule, and manage your content visually</p>
         </div>
         <button
-          onClick={() => { setSelectedDate(todayKey); setScheduleForm({ platform: 'instagram', time: '10:00', caption: '' }); setModalOpen(true) }}
+          onClick={() => setCalendarNotice('Post scheduling is not enabled yet. Your saved drafts remain available here.')}
+          disabled
           className="flex items-center gap-2 h-11 px-5 bg-brand-500 text-white rounded-xl text-sm font-bold hover:bg-brand-600 transition-colors shadow-lg shadow-brand-500/20"
         >
           <Plus size={18} />
-          Schedule Post
+          Scheduling unavailable
         </button>
       </div>
 
       {/* ─── Alert Banners ─── */}
-      {tomorrowPosts.length === 0 && (
+      {calendarNotice && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300" role="status">{calendarNotice}</div>}
+      {false && tomorrowPosts.length === 0 && (
         <div className="mb-4 flex items-center gap-3 rounded-xl border border-warning-500/30 bg-warning-50 px-5 py-3 dark:bg-warning-500/5 dark:border-warning-500/20">
           <AlertTriangle size={16} className="text-warning-500 shrink-0" />
           <p className="text-sm text-gray-700 dark:text-gray-300">
