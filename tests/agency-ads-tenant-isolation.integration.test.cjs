@@ -123,16 +123,13 @@ test('agency workspace and client assignment lifecycle is tenant-scoped and admi
     assert.equal(accept.status, 200);
     assert.equal((await accept.json()).accepted, true);
 
+    // A second pending assignment for an already-active account is rejected
+    // immediately by the v2 partial unique index (pending + active statuses).
     const secondCreate = await fetch(base + '/meta/agency/assignments', {
       method: 'POST', headers: headers(agencyAdmin, agencyBrand, 'admin'),
       body: JSON.stringify({ ad_account_id: account, client_brand_id: unrelatedBrand }),
     });
-    assert.equal(secondCreate.status, 202);
-    const second = (await secondCreate.json()).assignment;
-    const secondAccept = await fetch(base + `/meta/agency/client-assignments/${second.id}/accept`, {
-      method: 'POST', headers: headers(unrelatedAdmin, unrelatedBrand, 'admin'), body: '{}',
-    });
-    assert.equal(secondAccept.status, 409);
+    assert.equal(secondCreate.status, 409);
 
     const revoke = await fetch(base + `/meta/agency/assignments/${assignment.id}`, {
       method: 'DELETE', headers: headers(agencyAdmin, agencyBrand, 'admin'),
