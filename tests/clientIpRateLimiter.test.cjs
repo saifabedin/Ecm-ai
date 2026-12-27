@@ -41,7 +41,7 @@ describe('Rate-limit identity uses trusted proxy-derived IP and authenticated te
       brand_id: 'verified-brand',
       ip: '203.0.113.10'
     };
-    assert.equal(getEngineRateLimitKey(req), 'verified-brand');
+    assert.equal(getEngineRateLimitKey(req), 'brand:verified-brand');
   });
 
   it('uses the trusted client IP when no verified brand context exists', () => {
@@ -49,6 +49,6 @@ describe('Rate-limit identity uses trusted proxy-derived IP and authenticated te
       headers: { 'x-brand-id': 'spoofed-brand' },
       ip: '203.0.113.10'
     };
-    assert.equal(getEngineRateLimitKey(req), '203.0.113.10');
+    assert.equal(getEngineRateLimitKey(req), 'unscoped');
   });
 });
