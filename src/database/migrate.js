@@ -11,7 +11,7 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env'
 
 const { createDatabasePool } = require('../../backend/db/postgres.cjs');
 const { runMigrationRegistry } = require('../../backend/db/migration-registry.cjs');
-const { assertExistingColumnTypes, assertExistingConstraintContract } = require('../../backend/db/schema-contract.cjs');
+const { assertExistingColumnTypes, assertExistingConstraintContract, assertDatabaseSchemaContract } = require('../../backend/db/schema-contract.cjs');
 const { steps: oauthIntegrationSteps } = require('../../backend/db/oauth-migrations.cjs');
 const { steps: hybridAdsSteps } = require('../../backend/db/hybrid-ads-migrations.cjs');
 const { steps: oauthBrowserBindingSteps } = require('../../backend/db/oauth-browser-binding-migrations.cjs');
@@ -299,7 +299,21 @@ async function migrate() {
     await assertExistingConstraintContract(client);
     const result = await runMigrationRegistry(client, [
       { family: 'uuid-brand', version: 1, name: 'uuid-brand-baseline', steps },
-      { family: 'z-oauth-integrations', version: 1, name: 'tenant-scoped-oauth-integrations', steps: oauthIntegrationSteps },
+      {
+        family: 'z-oauth-integrations',
+        version: 1,
+        name: 'tenant-scoped-oauth-integrations',
+        steps: oauthIntegrationSteps,
+        // This exact checksum was observed in the existing staging ledger from
+        // the pre-split OAuth migration. Accept it only after the complete
+        // current schema contract verifies; never rewrite the applied record.
+        acceptedHistoricalChecksums: [
+          '0118a4f820a1bd765f0bfb4a759abc329f7b0fd66bdef978a9f16bba35817c86',
+        ],
+        verifyHistoricalState: async (dbClient) => {
+          await assertDatabaseSchemaContract(dbClient);
+        },
+      },
       { family: 'zz-hybrid-ads', version: 1, name: 'tenant-scoped-hybrid-ad-account-preferences', steps: hybridAdsSteps },
       { family: 'zzz-oauth-browser-binding', version: 1, name: 'browser-bound-oauth-completion-handoff', steps: oauthBrowserBindingSteps },
     ], (step) => {
