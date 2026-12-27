@@ -96,7 +96,7 @@ export default function CreateContent() {
   /* ─── Handlers ─── */
   const pollJobStatus = async (jobId, maxAttempts = 60, intervalMs = 3000) => {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const status = await apiFetch(`/api/jobs/${jobId}`)
+      const status = await apiFetch('/api/engines/' + (jobId ? 'content-generation' : 'content-generation') + '/status/' + encodeURIComponent(jobId))
       if (status.status === 'done') return status
       if (status.status === 'failed') throw new Error(status.error || 'Generation job failed')
       await new Promise((r) => setTimeout(r, intervalMs))
@@ -146,6 +146,7 @@ export default function CreateContent() {
 
   const handleRegenerate = useCallback(async () => {
     setIsGenerating(true)
+    setGenerationError('')
     try {
       const payload = {
         jobType: 'research',
