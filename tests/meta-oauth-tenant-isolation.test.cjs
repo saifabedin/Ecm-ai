@@ -122,6 +122,18 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
       management_mode: 'agency_managed',
       billing_owner: 'customer',
     });
+    const preferenceAudit = await client.query(
+      `SELECT event_type, outcome, metadata FROM oauth_audit_events
+       WHERE brand_id = $1 AND event_type = 'meta_ad_account_preferences_updated'
+       ORDER BY created_at DESC LIMIT 1`,
+      [brandA]
+    );
+    assert.equal(preferenceAudit.rowCount, 1);
+    assert.equal(preferenceAudit.rows[0].outcome, 'success');
+    assert.equal(preferenceAudit.rows[0].metadata.connection_id, connectionA);
+    assert.deepEqual(preferenceAudit.rows[0].metadata.preferences, [{
+      provider_asset_id: 'act_10001', management_mode: 'agency_managed', billing_owner: 'customer',
+    }]);
 
     const unverifiedAgencyBilling = await fetch(base + '/meta/assets', {
       method: 'PUT',
