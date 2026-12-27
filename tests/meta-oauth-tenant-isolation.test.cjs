@@ -417,7 +417,10 @@ test('agency workspace provisioning is admin-only, tenant-scoped and idempotent'
         provider_user_id, provider_user_name, access_token_ciphertext, access_token_iv,
         access_token_tag, granted_scopes, assets, expires_at)
        VALUES ($1, $2, $3, $4, $5, 'agency-meta-user', 'Agency Meta User',
-         $6, $7, $8, ARRAY['ads_read','business_management'], '[]'::jsonb,
+         $6, $7, $8, ARRAY['ads_read','business_management'], $[
+         {"assetType":"ad_account","providerAssetId":"act_123456789","name":"Verified Agency Account","metadata":{"business_id":"123456789","agency_ownership_verified":true}},
+         {"assetType":"ad_account","providerAssetId":"act_987654321","name":"Unverified Client Account","metadata":{"business_id":"987654321","agency_ownership_verified":false}}
+       ]$::jsonb,
          NOW() + INTERVAL '10 minutes')`,
       [ticketHash, workspaceId, brandA, userA, nonceHash,
         Buffer.from('encrypted-token'), crypto.randomBytes(12), crypto.randomBytes(16)]
@@ -454,12 +457,16 @@ test('agency workspace provisioning is admin-only, tenant-scoped and idempotent'
       'SELECT id FROM agency_meta_connections WHERE agency_id = $1 AND provider_user_id = $2',
       [workspaceId, 'agency-meta-user']
     );
+    const discoveredAccounts = await client.query(
+      `SELECT provider_asset_id, ownership_verified_at
+       FROM agency_meta_ad_accounts WHERE agency_id = $1 ORDER BY provider_asset_id`,
+      [workspaceId]
+    );
+    assert.deepEqual(discoveredAccounts.rows.map(row => row.provider_asset_id), ['act_123456789']);
+    assert.ok(discoveredAccounts.rows[0].ownership_verified_at);
     const adAccount = (await client.query(
-      `INSERT INTO agency_meta_ad_accounts
-       (agency_id, connection_id, provider_asset_id, business_id, name, ownership_verified_at)
-       VALUES ($1, $2, 'act_123456789', '123456789', 'Verified Agency Account', NOW())
-       RETURNING id`,
-      [workspaceId, agencyConnection.rows[0].id]
+      'SELECT id FROM agency_meta_ad_accounts WHERE agency_id = $1 AND provider_asset_id = $2',
+      [workspaceId, 'act_123456789']
     )).rows[0];
     const assignmentUrl = base.replace('/workspace', '/assignments');
     const assigned = await fetch(assignmentUrl, {
