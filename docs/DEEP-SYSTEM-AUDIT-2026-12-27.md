@@ -125,6 +125,14 @@ Changes added:
 
 Latest verified CI: 189/189 tests passed; backend/frontend lint, syntax, frontend build, high/critical dependency audit gates and staging smoke passed. Both Render staging services are live on commit `b3249a6e1195c51002d33f144f6220eaf59d21d6`.
 
+## P0-C frontend/API contract remediation — first batch complete
+
+A route-by-route capability matrix is recorded in `docs/FRONTEND-API-CAPABILITY-MATRIX.md`. Twenty-eight frontend modules with missing or incompatible backend APIs are now centrally gated: their sidebar entries are hidden and direct navigation shows a clear unavailable state instead of mounting a broken legacy screen. Login, registration, onboarding, workspace dashboard, Connections, password security, Help and Meta data-deletion status remain available.
+
+The dashboard now reads only live onboarding and Meta connection status; sample suggestions and fabricated performance claims were removed. Settings now exposes only the server-backed password change action. WhatsApp number and Cal.com URL copy now explicitly says these are saved workspace values, not live integrations. Automated tests verify the route registry and sidebar gating.
+
+The next P0-C stage is implementing the actual API contracts in priority order, beginning with engine job visibility and then content/CRM data models. The gating is a safety measure, not a claim that those modules have been implemented.
+
 ## Remediation roadmap
 
 1. **P0-A — OAuth diagnosis:** deploy sanitized diagnostics, inspect the next provider trace, fix the exact app/redirect/token exchange cause, add full mocked callback/completion tests.
