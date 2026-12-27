@@ -25,6 +25,8 @@ const steps = [
         REFERENCES oauth_assets(connection_id, provider_asset_id) ON DELETE CASCADE,
       CONSTRAINT oauth_ad_account_preferences_tenant_account_unique
         UNIQUE (brand_id, connection_id, provider_asset_id),
+      CONSTRAINT oauth_ad_account_preferences_provider_asset_unique
+        UNIQUE (provider_asset_id),
       CONSTRAINT oauth_ad_account_preferences_agency_billing_check
         CHECK (billing_owner <> 'agency' OR
           (management_mode = 'agency_managed' AND agency_business_id IS NOT NULL))
