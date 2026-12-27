@@ -1,11 +1,22 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect } from 'react'
 import { apiFetch } from '../utils/api.js'
+import { startEngineJob, waitForEngineJob } from '../utils/engineJobs.js'
 import {
   Zap, Play, Square, RefreshCw, AlertCircle,
   CheckCircle2, Clock, Activity, Settings
 } from 'lucide-react'
 
 const JOB_TYPES = ['research', 'content', 'image', 'video', 'publish', 'ads', 'tracking', 'optimization']
+const JOB_ENGINE_MAP = {
+  research: 'market-intelligence',
+  content: 'content-generation',
+  image: 'image-generation',
+  video: 'video-generation',
+  publish: 'publishing-spider',
+  ads: 'daily-performance',
+  tracking: 'perf-tracking',
+  optimization: 'optimization-spider',
+}
 
 export default function Autopilot() {
   const [status, setStatus] = useState(null)
@@ -17,9 +28,6 @@ export default function Autopilot() {
   const [lastJobId, setLastJobId] = useState(null)
   const [jobResult, setJobResult] = useState(null)
   const [polling, setPolling] = useState(false)
-  const pollIntervalRef = useRef(null)
-
-  useEffect(() => () => { if (pollIntervalRef.current) clearInterval(pollIntervalRef.current) }, [])
 
   const checkHealth = async () => {
     setLoading(true)
@@ -39,40 +47,28 @@ export default function Autopilot() {
     setSubmitting(true)
     setError(null)
     setJobResult(null)
+    setLastJobId(null)
     try {
       const input = JSON.parse(jobInput)
-      const data = await apiFetch('/api/orchestrator', {
-        method: 'POST',
-        body: JSON.stringify({ jobType, ...input }),
+      if (!input || typeof input !== 'object' || Array.isArray(input)) {
+        throw new Error('Job input must be a JSON object.')
+      }
+      const engine = JOB_ENGINE_MAP[jobType]
+      const queued = await startEngineJob(engine, input)
+      setLastJobId(queued.job_id)
+      setPolling(true)
+      const completed = await waitForEngineJob(engine, queued.job_id, {
+        maxAttempts: 60,
+        intervalMs: 3000,
+        onProgress: (job) => setJobResult(job),
       })
-      setLastJobId(data.jobId)
-      pollJob(data.jobId)
+      setJobResult(completed)
     } catch (e) {
-      setError(e.message)
+      setError(e.message || 'The pipeline job could not be completed.')
     } finally {
+      setPolling(false)
       setSubmitting(false)
     }
-  }
-
-  const pollJob = (jobId) => {
-    setPolling(true)
-    let attempts = 0
-    pollIntervalRef.current = setInterval(async () => {
-      attempts++
-      try {
-        const data = await apiFetch(`/api/jobs/${jobId}`)
-        if (data.state === 'completed' || data.state === 'failed' || attempts > 30) {
-          setJobResult(data)
-          setPolling(false)
-          clearInterval(pollIntervalRef.current)
-        }
-      } catch {
-        if (attempts > 30) {
-          setPolling(false)
-          clearInterval(pollIntervalRef.current)
-        }
-      }
-    }, 3000)
   }
 
   return (
@@ -102,9 +98,9 @@ export default function Autopilot() {
           <div className="flex items-center gap-3">
             <div className="w-3 h-3 rounded-full bg-green-500 animate-pulse" />
             <span className="text-sm font-medium text-green-600 dark:text-green-400">
-              {status.status === 'healthy' ? 'All systems operational' : status.status}
+              {status.status === 'ok' ? 'API is responding' : status.status}
             </span>
-            <span className="text-xs text-gray-400">{status.service} · v{status.version}</span>
+            <span className="text-xs text-gray-400">{status.service}</span>
           </div>
         ) : (
           <div className="flex items-center gap-2 text-gray-400 text-sm">
@@ -173,12 +169,12 @@ export default function Autopilot() {
             <span className="text-xs font-mono text-gray-400">{lastJobId}</span>
             {jobResult && (
               <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${
-                jobResult.state === 'completed'
+                jobResult.status === 'done'
                   ? 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400'
                   : 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-400'
               }`}>
                 {jobResult.state === 'completed' ? <CheckCircle2 size={11} /> : <AlertCircle size={11} />}
-                {jobResult.state}
+                {jobResult.status}
               </span>
             )}
           </div>
