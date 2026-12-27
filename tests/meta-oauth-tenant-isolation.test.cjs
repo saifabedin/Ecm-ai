@@ -354,7 +354,7 @@ test('agency workspace provisioning is admin-only, tenant-scoped and idempotent'
     const base = `http://127.0.0.1:${server.address().port}/api/integrations/meta/agency/workspace`;
     const headersA = { authorization: `Bearer ${tokenA}`, 'x-brand-id': brandA, 'content-type': 'application/json' };
 
-    const invalid = await fetch(base, { method: 'POST', headers: headersA, body: JSON.stringify({ name: 'bad\\nname' }) });
+    const invalid = await fetch(base, { method: 'POST', headers: headersA, body: JSON.stringify({ name: 'bad\nname' }) });
     assert.equal(invalid.status, 400);
     const memberCreate = await fetch(base, {
       method: 'POST',
