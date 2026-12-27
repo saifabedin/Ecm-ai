@@ -123,7 +123,7 @@ Changes added:
 - Migration-registry tests for allowlisted historical checksums and schema-verifier failures.
 - OAuth diagnostic tests, rate-limit spoofing tests, frontend 401 classification tests and campaign-write authorization tests.
 
-The previous verified CI baseline had 192 passing tests. Re-run the latest CI after the final cleanup commits before deployment.
+Latest verified CI: 189/189 tests passed; backend/frontend lint, syntax, frontend build, high/critical dependency audit gates and staging smoke passed. Both Render staging services are live on commit `b3249a6e1195c51002d33f144f6220eaf59d21d6`.
 
 ## Remediation roadmap
 
@@ -139,7 +139,7 @@ The previous verified CI baseline had 192 passing tests. Re-run the latest CI af
 
 ## Current release boundary
 
-- Staging is the only deployment target for this work.
+- Staging is the only deployment target for this work. API deploy `dep-dcoat9ec6qcc73fkita0` and dashboard deploy `dep-dcoata6c6qcc73fkivtg` are LIVE.
 - Production remains untouched.
 - Meta OAuth real-account connection is still not verified as successful.
 - Campaign writes remain disabled by default.
