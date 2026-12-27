@@ -17,6 +17,12 @@ jobs:
           cache: "npm"
       - run: npm ci
       - run: npm run lint
+      - name: Lint frontend JavaScript and JSX globals
+        run: >-
+          npx --yes --package eslint@8.57.1 eslint frontend/src --no-eslintrc
+          --env browser,es2022
+          --parser-options='{"ecmaVersion":"latest","sourceType":"module","ecmaFeatures":{"jsx":true}}'
+          --rule 'no-undef:error'
 
   syntax:
     runs-on: ubuntu-latest
@@ -123,7 +129,9 @@ jobs:
   staging-smoke:
     runs-on: ubuntu-latest
     needs: [lint, syntax, test, build]
-    if: github.ref == 'refs/heads/feature/tenant-scoped-oauth-integrations'
+    if: >-
+      github.ref == 'refs/heads/feature/tenant-scoped-oauth-integrations' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/tenant-scoped-oauth-integrations')
     steps:
       - name: Verify staging API and dashboard
         run: |
