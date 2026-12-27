@@ -6,7 +6,7 @@ dotenv.config({ path: join(__dirname, '../.env') });
 const { createDatabasePool } = require('./postgres.cjs');
 const { runMigrationRegistry } = require('./migration-registry.cjs');
 const { hasCompatibleSharedMemorySchema } = require('./schema-guard.cjs');
-const { assertExistingColumnTypes, assertExistingConstraintContract } = require('./schema-contract.cjs');
+const { assertExistingColumnTypes, assertExistingConstraintContract, assertDatabaseSchemaContract } = require('./schema-contract.cjs');
 
 const steps = [
   {
@@ -132,7 +132,21 @@ async function migrateSharedMemory(poolOverride) {
   try {
     await assertSharedMemoryPreflight(client);
     const result = await runMigrationRegistry(client, [
-      { family: 'shared-memory', version: 1, name: 'shared-memory-baseline', steps },
+      {
+        family: 'shared-memory',
+        version: 1,
+        name: 'shared-memory-baseline',
+        steps,
+        // Preserve the exact historical checksum found in the existing staging
+        // ledger; only accept it when this domain's full schema contract passes.
+        acceptedHistoricalChecksums: [
+          '1f517ae6461ede360b761db3b69b766990292891c1d3f7d4d46eabb68e0831d2',
+        ],
+        verifyHistoricalState: async (dbClient) => {
+          await assertSharedMemoryPreflight(dbClient);
+          await assertDatabaseSchemaContract(dbClient, ['shared_memory', 'memory_conflicts', 'memory_references']);
+        },
+      },
     ], step => console.log('[shared-memory] ' + step.name));
     return result;
   } finally {
