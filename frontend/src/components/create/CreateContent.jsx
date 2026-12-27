@@ -80,7 +80,7 @@ export default function CreateContent() {
       setDraftTitle(draft.title || '')
       setSelectedPlatform(draft.platform)
       setCaption(draft.caption || '')
-      setGeneratedContent(savedContent.generatedContent || null)
+      setGeneratedContent(savedContent.generatedContent ? { ...savedContent.generatedContent, caption: draft.caption || savedContent.generatedContent.caption || '' } : null)
       if (savedContent.prompt) setPrompt(savedContent.prompt)
       if (savedContent.inputs && typeof savedContent.inputs === 'object') {
         setInputs(current => ({ ...current, ...savedContent.inputs }))
@@ -200,7 +200,7 @@ const handleSaveDraft = useCallback(async () => {
             ...inputs,
             avatarImage: typeof inputs.avatarImage === 'string' && inputs.avatarImage.startsWith('data:') ? null : inputs.avatarImage,
           },
-          generatedContent,
+          generatedContent: generatedContent ? { ...generatedContent, caption: caption || generatedContent.caption || '' } : null,
         },
         status: 'draft',
       }
