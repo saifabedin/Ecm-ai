@@ -22,6 +22,7 @@ const {
   inspectAccessToken,
   getMetaProfile,
   getMetaAdAccounts,
+  getMetaPageAssets,
   normalizeMetaAccount,
   createMetaClient,
   verifyMetaSignedRequest,
@@ -241,7 +242,10 @@ router.get('/meta/callback', async (req, res) => {
     const profile = await getMetaProfile(config, longToken.access_token);
     if (profile.id !== tokenInfo.providerUserId) throw new Error('Meta identity verification failed');
 
-    const accounts = await getMetaAdAccounts(config, longToken.access_token);
+    const [accounts, pageAssets] = await Promise.all([
+      getMetaAdAccounts(config, longToken.access_token),
+      getMetaPageAssets(config, longToken.access_token),
+    ]);
     const encrypted = encryptAccessToken(longToken.access_token, config.encryptionKey);
     const expiresAt = tokenInfo.expiresAt ||
       (Number(longToken.expires_in) > 0 ? new Date(Date.now() + Number(longToken.expires_in) * 1000) : null);
@@ -274,7 +278,7 @@ router.get('/meta/callback', async (req, res) => {
         ]
       );
       connection = saved.rows[0];
-      const normalized = accounts.map(normalizeMetaAccount);
+      const normalized = [...accounts.map(normalizeMetaAccount), ...pageAssets];
       for (const account of normalized) {
         await client.query(
           `INSERT INTO oauth_assets
@@ -369,10 +373,16 @@ router.get('/meta/status', async (req, res, next) => {
     const connections = connectionsResult.rows.map(publicConnection);
     if (connections.length) {
       const assetsResult = await query(
-        `SELECT id, connection_id, provider_asset_id, asset_type, name, currency,
-                timezone_name, provider_status, selected
-         FROM oauth_assets WHERE brand_id = $1
-         ORDER BY name ASC`,
+        `SELECT a.id, a.connection_id, a.provider_asset_id, a.asset_type, a.name, a.currency,
+                a.timezone_name, a.provider_status, a.selected,
+                COALESCE(p.management_mode, 'customer_managed') AS management_mode,
+                COALESCE(p.billing_owner, 'customer') AS billing_owner
+         FROM oauth_assets a
+         LEFT JOIN oauth_ad_account_preferences p
+           ON p.brand_id = a.brand_id AND p.connection_id = a.connection_id
+          AND p.provider_asset_id = a.provider_asset_id
+         WHERE a.brand_id = $1
+         ORDER BY a.asset_type, a.name ASC`,
         [req.brand_id]
       );
       const byId = new Map(connections.map(connection => [connection.id, connection]));
@@ -386,10 +396,13 @@ router.get('/meta/status', async (req, res, next) => {
           timezone_name: asset.timezone_name,
           provider_status: asset.provider_status,
           selected: asset.selected,
+          management_mode: asset.management_mode,
+          billing_owner: asset.billing_owner,
         });
       }
     }
-    return res.json({ success: true, enabled: Boolean(metaConfigOrNull()), connections });
+    const metaConfig = metaConfigOrNull();
+    return res.json({ success: true, enabled: Boolean(metaConfig), agency_billing_available: Boolean(metaConfig?.agencyBusinessId), connections });
   } catch {
     return next(createError('INTEGRATION_STATUS_FAILED', 'Integration status could not be loaded', 500));
   }
@@ -410,40 +423,89 @@ router.get('/meta/assets', async (req, res, next) => {
 });
 
 router.put('/meta/assets', requireAdmin, async (req, res, next) => {
-  const { connection_id, asset_ids } = req.body || {};
+  const { connection_id, asset_ids, account_preferences = [] } = req.body || {};
   if (typeof connection_id !== 'string' ||
       !Array.isArray(asset_ids) || asset_ids.length > MAX_SELECTED_ASSETS ||
       asset_ids.some(id => typeof id !== 'string' || !/^act_\d+$/.test(id)) ||
-      new Set(asset_ids).size !== asset_ids.length) {
-    return next(createError('VALIDATION_ERROR', 'A connection_id and up to 100 unique ad-account IDs are required', 400));
+      new Set(asset_ids).size !== asset_ids.length ||
+      !Array.isArray(account_preferences) || account_preferences.length > MAX_SELECTED_ASSETS ||
+      account_preferences.some(item =>
+        !item || typeof item.provider_asset_id !== 'string' ||
+        !/^act_\d+$/.test(item.provider_asset_id) ||
+        !['customer_managed', 'agency_managed'].includes(item.management_mode) ||
+        !['customer', 'agency'].includes(item.billing_owner) ||
+        !asset_ids.includes(item.provider_asset_id)
+      ) ||
+      new Set(account_preferences.map(item => item.provider_asset_id)).size !== account_preferences.length) {
+    return next(createError('VALIDATION_ERROR', 'A connection, selected ad accounts and valid account preferences are required', 400));
   }
 
+  const client = await pool.connect();
   try {
-    const owned = await query(
-      `SELECT COUNT(*)::int AS count FROM oauth_assets
-       WHERE brand_id = $1 AND connection_id = $2 AND asset_type = 'ad_account'`,
+    await client.query('BEGIN');
+    const owned = await client.query(
+      \`SELECT id FROM oauth_assets
+       WHERE brand_id = $1 AND connection_id = $2 AND asset_type = 'ad_account'\`,
       [req.brand_id, connection_id]
     );
-    if (!owned.rows[0] || owned.rows[0].count < 1) {
+    if (!owned.rows.length) {
+      await client.query('ROLLBACK');
       return next(createError('META_CONNECTION_NOT_FOUND', 'Meta connection was not found', 404));
     }
-    const found = await query(
-      `SELECT COUNT(*)::int AS count FROM oauth_assets
+    const found = await client.query(
+      \`SELECT provider_asset_id, metadata FROM oauth_assets
        WHERE brand_id = $1 AND connection_id = $2
-         AND asset_type = 'ad_account' AND provider_asset_id = ANY($3::text[])`,
+         AND asset_type = 'ad_account' AND provider_asset_id = ANY($3::text[])\`,
       [req.brand_id, connection_id, asset_ids]
     );
-    if (found.rows[0].count !== asset_ids.length) {
+    if (found.rows.length !== asset_ids.length) {
+      await client.query('ROLLBACK');
       return next(createError('META_ASSET_NOT_OWNED', 'One or more ad accounts do not belong to this connection', 403));
     }
-    await query(
-      `UPDATE oauth_assets SET selected = provider_asset_id = ANY($3::text[]), updated_at = NOW()
-       WHERE brand_id = $1 AND connection_id = $2 AND asset_type = 'ad_account'`,
+
+    const config = metaConfigOrNull();
+    const accountsById = new Map(found.rows.map(row => [row.provider_asset_id, row]));
+    for (const preference of account_preferences) {
+      if (preference.billing_owner === 'agency') {
+        const businessId = accountsById.get(preference.provider_asset_id)?.metadata?.business_id;
+        if (!config?.agencyBusinessId || businessId !== config.agencyBusinessId ||
+            preference.management_mode !== 'agency_managed') {
+          await client.query('ROLLBACK');
+          return next(createError('AGENCY_ACCOUNT_NOT_VERIFIED',
+            'Agency-paid campaigns require a dedicated ad account owned by the configured agency Business Portfolio', 403));
+        }
+      }
+    }
+
+    await client.query(
+      \`UPDATE oauth_assets SET selected = provider_asset_id = ANY($3::text[]), updated_at = NOW()
+       WHERE brand_id = $1 AND connection_id = $2 AND asset_type = 'ad_account'\`,
       [req.brand_id, connection_id, asset_ids]
     );
-    return res.json({ success: true, selected_count: asset_ids.length });
+    for (const preference of account_preferences) {
+      const agencyBusinessId = preference.billing_owner === 'agency' ? config.agencyBusinessId : null;
+      await client.query(
+        \`INSERT INTO oauth_ad_account_preferences
+          (brand_id, connection_id, provider_asset_id, management_mode, billing_owner,
+           agency_business_id, created_by_user_id, updated_by_user_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+         ON CONFLICT (brand_id, connection_id, provider_asset_id)
+         DO UPDATE SET management_mode = EXCLUDED.management_mode,
+           billing_owner = EXCLUDED.billing_owner,
+           agency_business_id = EXCLUDED.agency_business_id,
+           updated_by_user_id = EXCLUDED.updated_by_user_id,
+           updated_at = NOW()\`,
+        [req.brand_id, connection_id, preference.provider_asset_id,
+          preference.management_mode, preference.billing_owner, agencyBusinessId, req.user.user_id]
+      );
+    }
+    await client.query('COMMIT');
+    return res.json({ success: true, selected_count: asset_ids.length, preferences_saved: account_preferences.length });
   } catch {
+    await client.query('ROLLBACK').catch(() => {});
     return next(createError('META_ASSET_SELECTION_FAILED', 'Ad-account selection could not be saved', 500));
+  } finally {
+    client.release();
   }
 });
 
