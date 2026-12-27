@@ -25,6 +25,130 @@ export default function Connections() {
   const [metaStatusError, setMetaStatusError] = useState(false)
   const [savingAssets, setSavingAssets] = useState('')
   const [notice, setNotice] = useState('')
+  const [agencyWorkspace, setAgencyWorkspace] = useState(null)
+  const [agencyName, setAgencyName] = useState('')
+  const [agencyConnections, setAgencyConnections] = useState([])
+  const [agencyAssignments, setAgencyAssignments] = useState([])
+  const [agencyClients, setAgencyClients] = useState([])
+  const [agencyLoading, setAgencyLoading] = useState(true)
+  const [agencyBusy, setAgencyBusy] = useState(false)
+  const [agencySelectedAccount, setAgencySelectedAccount] = useState('')
+  const [agencySelectedClient, setAgencySelectedClient] = useState('')
+
+  async function loadAgencyStatus() {
+    setAgencyLoading(true)
+    try {
+      const [workspace, status, assignments, clients] = await Promise.all([
+        apiFetch('/api/integrations/meta/agency/workspace'),
+        apiFetch('/api/integrations/meta/agency/status'),
+        apiFetch('/api/integrations/meta/agency/assignments'),
+        apiFetch('/api/integrations/meta/agency/clients'),
+      ])
+      setAgencyWorkspace(workspace.workspace || null)
+      setAgencyConnections(status.connections || [])
+      setAgencyAssignments(assignments.assignments || [])
+      setAgencyClients(clients.clients || [])
+    } catch (error) {
+      // A missing agency schema is surfaced as a useful setup message; customer
+      // Meta connections continue to load independently.
+      setAgencyConnections([])
+      setAgencyAssignments([])
+      setAgencyClients([])
+      setNotice(error.message || 'Agency workspace details could not be loaded.')
+    } finally {
+      setAgencyLoading(false)
+    }
+  }
+
+  async function createAgencyWorkspace() {
+    setAgencyBusy(true)
+    try {
+      const result = await apiFetch('/api/integrations/meta/agency/workspace', {
+        method: 'POST', body: JSON.stringify({ name: agencyName }),
+      })
+      setAgencyWorkspace(result.workspace)
+      setAgencyName('')
+      setNotice('Agency workspace is ready. Connect the agency-owned Meta account next.')
+      await loadAgencyStatus()
+    } catch (error) { setNotice(error.message || 'Agency workspace could not be created.') }
+    finally { setAgencyBusy(false) }
+  }
+
+  async function connectAgencyMeta() {
+    setAgencyBusy(true)
+    setNotice('')
+    try {
+      const browserNonce = createBrowserNonce()
+      window.sessionStorage.setItem(META_BROWSER_NONCE_KEY, browserNonce)
+      const result = await apiFetch('/api/integrations/meta/agency/start', {
+        method: 'POST', body: JSON.stringify({ browser_nonce: browserNonce }),
+      })
+      if (!result.authorization_url || !result.authorization_url.startsWith('https://www.facebook.com/')) {
+        throw new Error('Meta returned an invalid agency authorization URL.')
+      }
+      window.location.assign(result.authorization_url)
+    } catch (error) {
+      window.sessionStorage.removeItem(META_BROWSER_NONCE_KEY)
+      setNotice(error.message || 'Agency Meta authorization could not be started.')
+      setAgencyBusy(false)
+    }
+  }
+
+  async function finishAgencyMetaConnection(ticket) {
+    const browserNonce = window.sessionStorage.getItem(META_BROWSER_NONCE_KEY)
+    if (!browserNonce) {
+      setNotice('Agency Meta authorization returned in a different browser session. Start again in this browser.')
+      return
+    }
+    try {
+      const result = await apiFetch('/api/integrations/meta/agency/complete', {
+        method: 'POST', body: JSON.stringify({ ticket, browser_nonce: browserNonce }),
+      })
+      window.sessionStorage.removeItem(META_BROWSER_NONCE_KEY)
+      setNotice(`Agency Meta connected. ${result.discovered_asset_count || 0} assets discovered; only verified owned ad accounts can be assigned.`)
+      await loadAgencyStatus()
+    } catch (error) {
+      window.sessionStorage.removeItem(META_BROWSER_NONCE_KEY)
+      setNotice(error.message || 'Agency Meta connection could not be finalized.')
+    }
+  }
+
+  async function assignAgencyAccount() {
+    if (!agencySelectedAccount || !agencySelectedClient) {
+      setNotice('Select both an agency ad account and a client workspace.')
+      return
+    }
+    setAgencyBusy(true)
+    try {
+      await apiFetch('/api/integrations/meta/agency/assignments', {
+        method: 'POST',
+        body: JSON.stringify({ ad_account_id: agencySelectedAccount, client_brand_id: agencySelectedClient }),
+      })
+      setAgencySelectedAccount('')
+      setAgencySelectedClient('')
+      setNotice('Verified agency ad account assigned to the client workspace.')
+      await loadAgencyStatus()
+    } catch (error) { setNotice(error.message || 'Agency account assignment failed.') }
+    finally { setAgencyBusy(false) }
+  }
+
+  async function revokeAgencyAssignment(assignmentId) {
+    if (!window.confirm('Revoke this agency ad-account assignment? The client will immediately lose access through this assignment.')) return
+    try {
+      await apiFetch(`/api/integrations/meta/agency/assignments/${encodeURIComponent(assignmentId)}`, { method: 'DELETE' })
+      setNotice('Agency account assignment revoked.')
+      await loadAgencyStatus()
+    } catch (error) { setNotice(error.message || 'Assignment could not be revoked.') }
+  }
+
+  async function disconnectAgencyMeta(connection) {
+    if (!window.confirm('Disconnect this agency Meta account? Local credentials and its account assignments will be deleted. Meta provider consent may also need removal in Business Integrations.')) return
+    try {
+      await apiFetch(`/api/integrations/meta/agency/connections/${encodeURIComponent(connection.id)}`, { method: 'DELETE' })
+      setNotice('Agency Meta connection disconnected and local credentials deleted.')
+      await loadAgencyStatus()
+    } catch (error) { setNotice(error.message || 'Agency Meta connection could not be disconnected.') }
+  }
 
   async function loadMetaStatus() {
     setMetaLoading(true)
@@ -92,6 +216,8 @@ export default function Connections() {
     return () => { active = false }
   }, [])
 
+  useEffect(() => { loadAgencyStatus() }, [])
+
   async function finishMetaConnection(ticket) {
     const browserNonce = window.sessionStorage.getItem(META_BROWSER_NONCE_KEY)
     if (!browserNonce) {
@@ -115,6 +241,11 @@ export default function Connections() {
   useEffect(() => {
     const result = searchParams.get('meta')
     const reason = searchParams.get('reason')
+    if (result === 'agency_complete') {
+      const ticket = searchParams.get('ticket')
+      if (ticket) finishAgencyMetaConnection(ticket)
+      else setNotice('Agency Meta completion ticket is missing. Start a fresh connection.')
+    }
     if (result === 'complete') {
       const ticket = searchParams.get('ticket')
       if (ticket) finishMetaConnection(ticket)
@@ -355,6 +486,66 @@ export default function Connections() {
           </>
         )}
         <p className="text-xs text-gray-500 dark:text-gray-400">Connected Pages and Instagram accounts are shown here. Ads access is currently read-only; campaign creation and spend controls remain disabled until Meta approves the required permissions.</p>
+      </section>
+
+      <section className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-100 dark:border-gray-700 shadow-sm space-y-4">
+        <div>
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Agency-managed accounts</h2>
+          <p className="text-sm text-gray-500 dark:text-gray-400">Connect an agency-owned Meta account once, then assign verified ad accounts to separate client workspaces. Client-owned connections remain independent.</p>
+        </div>
+        {agencyLoading ? <p className="text-sm text-gray-400">Loading agency workspace...</p> : (
+          <>
+            {!agencyWorkspace ? (
+              <div className="space-y-2">
+                <label className="block text-sm font-medium">Agency workspace name</label>
+                <input value={agencyName} onChange={event => setAgencyName(event.target.value)} maxLength={120} placeholder="Your agency name" className="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-transparent px-3 py-2" />
+                <button type="button" onClick={createAgencyWorkspace} disabled={agencyBusy || !agencyName.trim()} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{agencyBusy ? 'Saving...' : 'Create agency workspace'}</button>
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div><p className="font-medium text-gray-900 dark:text-white">{agencyWorkspace.name}</p><p className="text-xs text-gray-500">Agency workspace · {agencyWorkspace.status}</p></div>
+                  <button type="button" onClick={connectAgencyMeta} disabled={agencyBusy || !metaState.enabled} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{agencyBusy ? 'Connecting...' : agencyConnections.length ? 'Connect another agency Meta account' : 'Connect agency Meta account'}</button>
+                </div>
+                {agencyConnections.map(connection => (
+                  <div key={connection.id} className="rounded-lg border border-gray-200 dark:border-gray-700 p-3 space-y-2">
+                    <div className="flex justify-between gap-2"><div><p className="font-medium">{connection.provider_user_name || 'Agency Meta account'}</p><p className="text-xs text-gray-500">{connection.verified_ad_accounts || 0} verified owned ad account(s)</p></div><span className="text-xs">{connection.status}</span></div>
+                    {(connection.ad_accounts || []).map(account => (
+                      <div key={account.id} className="text-sm flex flex-wrap justify-between gap-2 border-t border-gray-100 dark:border-gray-700 pt-2">
+                        <span>{account.name} · {account.provider_asset_id}</span>
+                        <span className={account.ownership_verified ? 'text-green-700' : 'text-amber-700'}>{account.ownership_verified ? 'Ownership verified' : 'Not assignable'}</span>
+                      </div>
+                    ))}
+                    <button type="button" onClick={() => disconnectAgencyMeta(connection)} className="text-xs text-red-600 underline">Disconnect agency Meta</button>
+                  </div>
+                ))}
+                {agencyConnections.some(connection => (connection.ad_accounts || []).some(account => account.ownership_verified)) && (
+                  <div className="rounded-lg bg-gray-50 dark:bg-gray-900 p-3 space-y-3">
+                    <h3 className="font-medium text-sm">Assign verified ad account to a client</h3>
+                    <select value={agencySelectedAccount} onChange={event => setAgencySelectedAccount(event.target.value)} className="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-transparent p-2">
+                      <option value="">Select verified agency ad account</option>
+                      {agencyConnections.flatMap(connection => (connection.ad_accounts || []).filter(account => account.ownership_verified).map(account => <option key={account.id} value={account.id}>{account.name} · {account.provider_asset_id}</option>))}
+                    </select>
+                    <select value={agencySelectedClient} onChange={event => setAgencySelectedClient(event.target.value)} className="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-transparent p-2">
+                      <option value="">Select client workspace</option>
+                      {agencyClients.map(client => <option key={client.brand_id} value={client.brand_id}>{client.name}</option>)}
+                    </select>
+                    <button type="button" onClick={assignAgencyAccount} disabled={agencyBusy || !agencySelectedAccount || !agencySelectedClient} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{agencyBusy ? 'Saving...' : 'Assign account'}</button>
+                  </div>
+                )}
+                <div className="space-y-2">
+                  <h3 className="font-medium text-sm">Client assignments</h3>
+                  {agencyAssignments.length === 0 ? <p className="text-xs text-gray-500">No client assignments yet.</p> : agencyAssignments.map(assignment => (
+                    <div key={assignment.assignment_id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-gray-200 dark:border-gray-700 p-2">
+                      <div><p className="text-sm font-medium">{assignment.client_name}</p><p className="text-xs text-gray-500">{assignment.ad_account_name} · {assignment.provider_asset_id} · {assignment.status}</p></div>
+                      {assignment.status === 'active' && <button type="button" onClick={() => revokeAgencyAssignment(assignment.assignment_id)} className="text-xs text-red-600 underline">Revoke</button>}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </>
+        )}
       </section>
 
       <section className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-100 dark:border-gray-700 shadow-sm space-y-5">
