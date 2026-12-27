@@ -13,6 +13,7 @@ const { createDatabasePool } = require('../../backend/db/postgres.cjs');
 const { runMigrationRegistry } = require('../../backend/db/migration-registry.cjs');
 const { assertExistingColumnTypes, assertExistingConstraintContract } = require('../../backend/db/schema-contract.cjs');
 const { steps: oauthIntegrationSteps } = require('../../backend/db/oauth-migrations.cjs');
+const { steps: hybridAdsSteps } = require('../../backend/db/hybrid-ads-migrations.cjs');
 
 
 // ─── Migration Steps ──────────────────────────────────────────────────────────
@@ -298,6 +299,7 @@ async function migrate() {
     const result = await runMigrationRegistry(client, [
       { family: 'uuid-brand', version: 1, name: 'uuid-brand-baseline', steps },
       { family: 'z-oauth-integrations', version: 1, name: 'tenant-scoped-oauth-integrations', steps: oauthIntegrationSteps },
+      { family: 'z-hybrid-ads', version: 1, name: 'tenant-scoped-hybrid-ad-account-preferences', steps: hybridAdsSteps },
     ], (step) => {
       process.stdout.write(`  ⏳  ${step.name} ... `);
     });
