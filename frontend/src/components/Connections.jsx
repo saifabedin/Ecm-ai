@@ -11,8 +11,10 @@ export default function Connections() {
   const [saving, setSaving] = useState(false)
   const [metaLoading, setMetaLoading] = useState(true)
   const [metaConnecting, setMetaConnecting] = useState(false)
-  const [metaState, setMetaState] = useState({ enabled: false, connections: [] })
+  const [metaState, setMetaState] = useState({ enabled: false, agencyBillingAvailable: false, connections: [] })
   const [selectedAssets, setSelectedAssets] = useState({})
+  const [accountPreferences, setAccountPreferences] = useState({})
+  const [metaStatusError, setMetaStatusError] = useState(false)
   const [savingAssets, setSavingAssets] = useState('')
   const [notice, setNotice] = useState('')
 
@@ -20,16 +22,26 @@ export default function Connections() {
     setMetaLoading(true)
     try {
       const result = await apiFetch('/api/integrations/meta/status')
-      setMetaState({ enabled: Boolean(result.enabled), connections: result.connections || [] })
+      setMetaStatusError(false)
+      setMetaState({ enabled: Boolean(result.enabled), agencyBillingAvailable: Boolean(result.agency_billing_available), connections: result.connections || [] })
       const selections = {}
+      const preferences = {}
       for (const connection of result.connections || []) {
         selections[connection.id] = (connection.assets || [])
-          .filter(asset => asset.selected)
+          .filter(asset => asset.asset_type === 'ad_account' && asset.selected)
           .map(asset => asset.provider_asset_id)
+        for (const asset of connection.assets || []) {
+          if (asset.asset_type === 'ad_account') preferences[asset.provider_asset_id] = {
+            management_mode: asset.management_mode || 'customer_managed',
+            billing_owner: asset.billing_owner || 'customer',
+          }
+        }
       }
       setSelectedAssets(selections)
+      setAccountPreferences(preferences)
     } catch (error) {
-      setNotice(error.message || 'Meta connection status could not be loaded.')
+      setMetaStatusError(true)
+      setNotice('Could not reach the Meta connection service. Please retry in a moment.')
     } finally {
       setMetaLoading(false)
     }
@@ -47,16 +59,26 @@ export default function Connections() {
         setCalLink(onboarding.value.cal_link || '')
       }
       if (meta.status === 'fulfilled') {
-        setMetaState({ enabled: Boolean(meta.value.enabled), connections: meta.value.connections || [] })
+        setMetaStatusError(false)
+        setMetaState({ enabled: Boolean(meta.value.enabled), agencyBillingAvailable: Boolean(meta.value.agency_billing_available), connections: meta.value.connections || [] })
         const selections = {}
+        const preferences = {}
         for (const connection of meta.value.connections || []) {
           selections[connection.id] = (connection.assets || [])
-            .filter(asset => asset.selected)
+            .filter(asset => asset.asset_type === 'ad_account' && asset.selected)
             .map(asset => asset.provider_asset_id)
+          for (const asset of connection.assets || []) {
+            if (asset.asset_type === 'ad_account') preferences[asset.provider_asset_id] = {
+              management_mode: asset.management_mode || 'customer_managed',
+              billing_owner: asset.billing_owner || 'customer',
+            }
+          }
         }
         setSelectedAssets(selections)
+        setAccountPreferences(preferences)
       } else {
-        setNotice(meta.reason?.message || 'Meta connection status could not be loaded.')
+        setMetaStatusError(true)
+        setNotice('Could not reach the Meta connection service. Please retry in a moment.')
       }
     }).finally(() => { if (active) { setLoading(false); setMetaLoading(false) } })
     return () => { active = false }
@@ -123,6 +145,13 @@ export default function Connections() {
     })
   }
 
+  function updateAccountPreference(assetId, field, value) {
+    setAccountPreferences(current => ({
+      ...current,
+      [assetId]: { management_mode: 'customer_managed', billing_owner: 'customer', ...current[assetId], [field]: value },
+    }))
+  }
+
   async function saveAssetSelection(connection) {
     setSavingAssets(connection.id)
     try {
@@ -131,6 +160,11 @@ export default function Connections() {
         body: JSON.stringify({
           connection_id: connection.id,
           asset_ids: selectedAssets[connection.id] || [],
+          account_preferences: (selectedAssets[connection.id] || []).map(provider_asset_id => ({
+            provider_asset_id,
+            management_mode: accountPreferences[provider_asset_id]?.management_mode || 'customer_managed',
+            billing_owner: accountPreferences[provider_asset_id]?.billing_owner || 'customer',
+          })),
         }),
       })
       setNotice(`Saved ${result.selected_count} Meta ad account(s).`)
@@ -194,10 +228,10 @@ export default function Connections() {
                 </div>
                 <div className="space-y-2">
                   <p className="text-sm font-medium text-gray-700 dark:text-gray-200">Ad accounts</p>
-                  {(connection.assets || []).length === 0 ? (
+                  {(connection.assets || []).filter(asset => asset.asset_type === 'ad_account').length === 0 ? (
                     <p className="text-sm text-gray-500">No ad accounts were shared with this connection.</p>
-                  ) : connection.assets.map(asset => (
-                    <label key={asset.id} className="flex items-center gap-3 rounded-md px-2 py-2 hover:bg-gray-50 dark:hover:bg-gray-700">
+                  ) : connection.assets.filter(asset => asset.asset_type === 'ad_account').map(asset => (
+                    <div key={asset.id} className="flex items-center gap-3 rounded-md px-2 py-2 hover:bg-gray-50 dark:hover:bg-gray-700">
                       <input
                         type="checkbox"
                         checked={(selectedAssets[connection.id] || []).includes(asset.provider_asset_id)}
@@ -208,7 +242,25 @@ export default function Connections() {
                         <span className="block text-xs text-gray-500">{asset.provider_asset_id}{asset.currency ? ` · ${asset.currency}` : ''}{asset.timezone_name ? ` · ${asset.timezone_name}` : ''}</span>
                       </span>
                       {asset.selected && <span className="text-xs text-green-700 dark:text-green-300">Selected</span>}
-                    </label>
+                      {(selectedAssets[connection.id] || []).includes(asset.provider_asset_id) && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
+                          <label className="text-xs text-gray-600 dark:text-gray-300">
+                            Management
+                            <select className="mt-1 w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 p-2" value={accountPreferences[asset.provider_asset_id]?.management_mode || 'customer_managed'} onChange={event => updateAccountPreference(asset.provider_asset_id, 'management_mode', event.target.value)}>
+                              <option value="customer_managed">Customer manages</option>
+                              <option value="agency_managed">FixMyLeads agency manages</option>
+                            </select>
+                          </label>
+                          <label className="text-xs text-gray-600 dark:text-gray-300">
+                            Who pays Meta?
+                            <select className="mt-1 w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 p-2" value={accountPreferences[asset.provider_asset_id]?.billing_owner || 'customer'} onChange={event => updateAccountPreference(asset.provider_asset_id, 'billing_owner', event.target.value)}>
+                              <option value="customer">Customer pays Meta</option>
+                              {metaState.agencyBillingAvailable && <option value="agency">Agency pays Meta (dedicated account only)</option>}
+                            </select>
+                          </label>
+                        </div>
+                      )}
+                    </div>
                   ))}
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -234,8 +286,8 @@ export default function Connections() {
             >
               {metaConnecting ? 'Redirecting to Meta...' : metaState.connections.length ? 'Connect another Meta account' : 'Connect Meta Business'}
             </button>
-            {!metaState.enabled && (
-              <p className="text-xs text-amber-700 dark:text-amber-300">Meta OAuth is not configured yet. The connection button will activate after the Meta developer app and staging secrets are configured.</p>
+            {!metaStatusError && !metaState.enabled && (
+              <p className="text-xs text-amber-700 dark:text-amber-300">Meta connection is disabled because the server-side Meta app configuration is incomplete or turned off. The platform administrator must verify staging settings.</p>
             )}
           </>
         )}
