@@ -197,6 +197,118 @@ router.get('/meta/callback', async (req, res) => {
     return redirectFrontend(res, config, 'error', 'invalid_state');
   }
 
+  // Agency states are consumed first and live in a separate table. If no
+  // agency state matches, the existing customer OAuth callback continues below.
+  let agencyState;
+  try {
+    const consumedAgency = await query(
+      `UPDATE agency_meta_oauth_states SET consumed_at = NOW()
+       WHERE state_hash = $1 AND consumed_at IS NULL AND expires_at > NOW()
+       RETURNING agency_id, owner_brand_id, user_id, browser_nonce_hash`,
+      [hashOAuthState(state)]
+    );
+    agencyState = consumedAgency.rows[0] || null;
+  } catch (error) {
+    if (error.code !== '42P01') {
+      console.error('[agency-meta-oauth] state lookup failed', { code: error.code || null });
+      return redirectFrontend(res, config, 'error', 'temporarily_unavailable');
+    }
+  }
+
+  if (agencyState) {
+    let stage = 'authorization_code_validation';
+    try {
+      if (req.query.error || typeof req.query.code !== 'string' || req.query.code.length > 2048 ||
+          !/^[a-f0-9]{64}$/i.test(agencyState.browser_nonce_hash || '')) {
+        await query(
+          `INSERT INTO agency_meta_audit_events
+           (agency_id, actor_user_id, event_type, outcome, metadata)
+           VALUES ($1, $2, 'agency_meta_oauth_callback', 'failure', $3::jsonb)`,
+          [agencyState.agency_id, agencyState.user_id, JSON.stringify({ reason: 'authorization_cancelled' })]
+        ).catch(() => {});
+        return redirectFrontend(res, config, 'error', 'authorization_cancelled');
+      }
+
+      stage = 'authorization_code_exchange';
+      const codeToken = await exchangeAuthorizationCode(config, req.query.code);
+      stage = 'token_inspection';
+      const initialInfo = await inspectAccessToken(config, codeToken.access_token);
+      const longToken = initialInfo.tokenType === 'SYSTEM_USER'
+        ? codeToken
+        : await exchangeLongLivedToken(config, codeToken.access_token);
+      const tokenInfo = initialInfo.tokenType === 'SYSTEM_USER'
+        ? initialInfo
+        : await inspectAccessToken(config, longToken.access_token);
+
+      stage = 'profile_verification';
+      const profile = await getMetaProfile(config, longToken.access_token);
+      if (profile.id !== tokenInfo.providerUserId) throw new Error('Meta identity verification failed');
+
+      stage = 'agency_asset_discovery';
+      const accounts = await getMetaAdAccounts(config, longToken.access_token);
+      let pageAssets = [];
+      try { pageAssets = await getMetaPageAssets(config, longToken.access_token); }
+      catch (error) {
+        console.warn('[agency-meta-oauth] optional Page discovery failed', {
+          status: error.status || null, meta_code: error.metaCode || null,
+        });
+      }
+
+      stage = 'pending_token_encryption';
+      const encrypted = encryptAccessToken(longToken.access_token, config.encryptionKey);
+      const expiresAt = tokenInfo.expiresAt ||
+        (Number(longToken.expires_in) > 0 ? new Date(Date.now() + Number(longToken.expires_in) * 1000) : null);
+      const ticket = crypto.randomBytes(32).toString('base64url');
+      const normalized = [...accounts.map(normalizeMetaAccount), ...pageAssets];
+
+      stage = 'pending_connection_persistence';
+      await query(
+        `DELETE FROM agency_meta_oauth_pending
+         WHERE agency_id = $1 AND (expires_at < NOW() OR consumed_at IS NOT NULL)`,
+        [agencyState.agency_id]
+      );
+      await query(
+        `INSERT INTO agency_meta_oauth_pending
+         (ticket_hash, agency_id, owner_brand_id, user_id, browser_nonce_hash,
+          provider_user_id, provider_user_name, access_token_ciphertext, access_token_iv,
+          access_token_tag, token_expires_at, granted_scopes, assets, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb,
+                 NOW() + INTERVAL '10 minutes')`,
+        [
+          hashOAuthState(ticket), agencyState.agency_id, agencyState.owner_brand_id,
+          agencyState.user_id, agencyState.browser_nonce_hash, profile.id, profile.name,
+          encrypted.ciphertext, encrypted.iv, encrypted.tag, expiresAt,
+          tokenInfo.scopes, JSON.stringify(normalized),
+        ]
+      );
+      await query(
+        `INSERT INTO agency_meta_audit_events
+         (agency_id, actor_user_id, event_type, outcome, metadata)
+         VALUES ($1, $2, 'agency_meta_oauth_authorized_pending_confirmation', 'success', $3::jsonb)`,
+        [agencyState.agency_id, agencyState.user_id, JSON.stringify({ asset_count: normalized.length })]
+      );
+      const completionUrl = new URL(config.frontendUrl);
+      completionUrl.hash = '/connections?' + new URLSearchParams({
+        meta: 'agency_complete', ticket,
+      }).toString();
+      return res.redirect(303, completionUrl.toString());
+    } catch (error) {
+      console.error('[agency-meta-oauth] callback failed', {
+        stage, code: error.code || null, status: error.status || null,
+        upstream_status: error.upstreamStatus || null, meta_code: error.metaCode || null,
+        meta_subcode: error.metaSubcode || null, transport_code: error.transportCode || null,
+      });
+      await query(
+        `INSERT INTO agency_meta_audit_events
+         (agency_id, actor_user_id, event_type, outcome, metadata)
+         VALUES ($1, $2, 'agency_meta_oauth_callback', 'failure', $3::jsonb)`,
+        [agencyState.agency_id, agencyState.user_id,
+          JSON.stringify({ stage, code: error.code || 'AGENCY_META_OAUTH_FAILED' })]
+      ).catch(() => {});
+      return redirectFrontend(res, config, 'error', 'connection_failed');
+    }
+  }
+
   // Do not require a browser cookie here. Meta Login for Business can return
   // through an external Facebook app/browser context that does not share the
   // API host's cookie jar. The 256-bit random state is stored only as a
