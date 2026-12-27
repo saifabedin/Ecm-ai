@@ -27,7 +27,7 @@ export default function VideoGenerator({ inputs, prompt }) {
 
   const pollJobStatus = async (jobId, maxAttempts = 120, intervalMs = 3000) => {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const status = await apiFetch(`/api/jobs/${jobId}`)
+      const status = await apiFetch('/api/engines/video-generation/status/' + encodeURIComponent(jobId))
       if (status.status === 'done') return status
       if (status.status === 'failed') throw new Error(status.error || 'Video generation job failed')
       setProgress(`Rendering... (${Math.round((attempt / maxAttempts) * 100)}%)`)
