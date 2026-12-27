@@ -4,7 +4,7 @@ const { Pool } = require('pg');
 const { steps: uuidSteps } = require('../src/database/migrate.js');
 const { steps: sharedMemorySteps } = require('../backend/db/migrate-shared-memory.cjs');
 const { migrationChecksum, runMigrationRegistry } = require('../backend/db/migration-registry.cjs');
-const { steps: agencyAdsSteps } = require('../backend/db/agency-ads-migrations.cjs');
+const { steps: agencyAdsSteps, forwardSteps: agencyAdsForwardSteps } = require('../backend/db/agency-ads-migrations.cjs');
 
 function getDisposableCiDatabaseUrl() {
   if (process.env.NODE_ENV !== 'test' || !process.env.DATABASE_URL) return null;
@@ -140,6 +140,24 @@ test('agency Meta schema migration is registered, constrained and idempotent', {
 
     const second = await runMigrationRegistry(client, [migration]);
     assert.deepEqual(second, { applied: [], skipped: [1] });
+
+    const forwardMigration = {
+      family: 'zzzzz-agency-ads',
+      version: 2,
+      name: 'prevent-concurrent-pending-agency-ad-account-assignments',
+      steps: agencyAdsForwardSteps,
+    };
+    const forward = await runMigrationRegistry(client, [forwardMigration]);
+    assert.deepEqual(forward, { applied: [], skipped: [2] },
+      'the full application migration must have registered agency assignment v2 already');
+    const assignmentIndex = await client.query(
+      `SELECT indexdef FROM pg_indexes
+       WHERE schemaname = 'public' AND indexname = 'idx_agency_ad_account_one_active_client'`,
+    );
+    assert.equal(assignmentIndex.rowCount, 1);
+    assert.match(assignmentIndex.rows[0].indexdef, /status IN \('pending', 'active'\)/);
+    const forwardAgain = await runMigrationRegistry(client, [forwardMigration]);
+    assert.deepEqual(forwardAgain, { applied: [], skipped: [2] });
   } finally {
     client.release();
     await pool.end();
