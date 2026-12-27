@@ -150,6 +150,11 @@ test('content drafts reject invalid platforms, oversized content and unbounded l
   });
   assert.equal(invalidLimit.status, 400);
 
+  const invalidId = await fetch(apiBaseUrl + '/api/content/drafts/not-a-uuid', {
+    headers: headers(userA, brandA),
+  });
+  assert.equal(invalidId.status, 400);
+
   const unauthenticated = await fetch(apiBaseUrl + '/api/content/drafts');
   assert.equal(unauthenticated.status, 401);
 });
