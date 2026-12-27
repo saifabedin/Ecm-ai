@@ -176,7 +176,7 @@ function graphError(error) {
   // Provider messages are useful for diagnosis, but redact common credential/code
   // query parameters and cap length before they reach operational logs.
   const safeMessage = rawMessage
-    ? rawMessage.replace(/(access_token|client_secret|code)=([^&\\s]+)/gi, '$1=[REDACTED]').slice(0, 300)
+    ? rawMessage.replace(/(access_token|client_secret|code)=([^&\s]+)/gi, '$1=[REDACTED]').slice(0, 300)
     : null;
   const result = new Error('Meta API request failed');
   result.status = upstreamStatus === 401 || upstreamStatus === 403 ? upstreamStatus : 502;
