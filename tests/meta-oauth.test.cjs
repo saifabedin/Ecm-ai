@@ -82,6 +82,8 @@ test('Meta OAuth configuration fails closed unless explicitly enabled and comple
     httpOnly: true, secure: true, sameSite: 'none',
     path: '/api/integrations/meta/callback', maxAge: 600000,
   });
+  assert.equal(getMetaConfig({ ...complete, META_AGENCY_BUSINESS_ID: '1234567890' }).agencyBusinessId, '1234567890');
+  assert.throws(() => getMetaConfig({ ...complete, META_AGENCY_BUSINESS_ID: 'not-a-business-id' }), /numeric Meta Business ID/);
   assert.deepEqual(getMetaStateCookieOptions({ secureCookie: false }), {
     httpOnly: true, secure: false, sameSite: 'lax',
     path: '/api/integrations/meta/callback',
@@ -147,7 +149,7 @@ test('Meta account normalization keeps bounded fields and does not retain access
     metadata: { business_id: 'biz_1', business_name: 'Test Business' },
   });
   assert.equal(JSON.stringify(result).includes('must-not-be-stored'), false);
-  assert.deepEqual(META_REQUIRED_SCOPES, ['ads_read', 'business_management']);
+  assert.deepEqual(META_REQUIRED_SCOPES, ['ads_read', 'business_management', 'pages_show_list', 'pages_read_engagement', 'instagram_basic']);
 });
 
 test('OAuth callback returns to the SPA hash route with encoded result parameters', () => {
