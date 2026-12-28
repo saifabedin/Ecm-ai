@@ -8,7 +8,8 @@ HEALTH_RETRY_INTERVAL_SECONDS="${STAGING_HEALTH_RETRY_INTERVAL_SECONDS:-10}"
 
 response_file="$(mktemp)"
 error_file="$(mktemp)"
-trap 'rm -f "$response_file" "$error_file"' EXIT
+headers_file="$(mktemp)"
+trap 'rm -f "$response_file" "$error_file" "$headers_file"' EXIT
 
 echo "Staging API: $API"
 echo "Staging dashboard: $DASH"
@@ -45,12 +46,23 @@ while (( SECONDS < deadline )); do
   fi
 
   echo "Health attempt $attempt not ready (HTTP ${status:-000}); retrying in ${HEALTH_RETRY_INTERVAL_SECONDS}s."
+  if [[ "$attempt" == "1" || "$status" == "000" ]]; then
+    echo "Response headers:"
+    cat "$headers_file"
+    echo "Response body:"
+    head -c 2000 "$response_file"
+    echo
+  fi
   if [[ -s "$error_file" ]]; then cat "$error_file" >&2; fi
   sleep "$HEALTH_RETRY_INTERVAL_SECONDS"
 done
 
 if [[ "$healthy" != true ]]; then
   echo "API did not become healthy within ${HEALTH_DEADLINE_SECONDS}s."
+  echo "Last response headers and body:"
+  cat "$headers_file"
+  head -c 4000 "$response_file"
+  echo
   exit 1
 fi
 
