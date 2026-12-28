@@ -442,6 +442,23 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
     );
     assert.equal(raceConnection.rows[0].count, 1);
 
+    // The public callback intentionally refuses to run when Meta OAuth is
+    // disabled. Provide isolated test-only configuration for these callback
+    // state tests, then restore the process environment before leaving.
+    const oauthEnvKeys = [
+      'META_OAUTH_ENABLED', 'META_APP_ID', 'META_APP_SECRET',
+      'META_LOGIN_CONFIG_ID', 'META_OAUTH_REDIRECT_URI',
+      'OAUTH_TOKEN_ENCRYPTION_KEY',
+    ];
+    const previousOAuthEnv = Object.fromEntries(oauthEnvKeys.map(key => [key, process.env[key]]));
+    Object.assign(process.env, {
+      META_OAUTH_ENABLED: 'true',
+      META_APP_ID: '123456789',
+      META_APP_SECRET: 'test-meta-secret',
+      META_LOGIN_CONFIG_ID: 'test-login-config',
+      META_OAUTH_REDIRECT_URI: 'https://api.example.test/api/integrations/meta/callback',
+      OAUTH_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('hex'),
+    });
     // OAuth callback state is one-time and expires even when Meta returns an
     // authorization error (no external Graph request is made in this test).
     const callbackState = crypto.randomBytes(32).toString('base64url');
@@ -482,6 +499,10 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
     );
     assert.equal(expiredCallback.status, 303);
     assert.match(expiredCallback.headers.get('location'), /expired_or_used_state/);
+    for (const key of oauthEnvKeys) {
+      if (previousOAuthEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = previousOAuthEnv[key];
+    }
 
     // A role revoked after OAuth start cannot finalize a pending connection.
     const revokedTicket = crypto.randomBytes(32).toString('base64url');
