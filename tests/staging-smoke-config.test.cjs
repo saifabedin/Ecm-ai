@@ -28,5 +28,6 @@ test('staging smoke retains auth and credentialed CORS boundary checks', () => {
   assert.match(smoke, /expect_status "\/api\/integrations\/meta\/status" "401"/);
   assert.match(smoke, /expect_status "\/api\/engines\/jobs" "401"/);
   assert.match(smoke, /expect_status "\/api\/content\/drafts" "401"/);
-  assert.match(smoke, /allow_credentials.*access-control-allow-credentials:/);\n  assert.match(smoke, /\$\{allow_credentials,,\}.*true/);
+  assert.match(smoke, /allow_credentials.*access-control-allow-credentials:/);
+  assert.match(smoke, /\$\{allow_credentials,,\}.*true/);
 });
