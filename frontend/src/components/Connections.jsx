@@ -33,7 +33,7 @@ function storeBrowserNonce(nonce) {
 }
 
 function readBrowserNonce() {
-  const nonce = readBrowserNonce()
+  const nonce = window.sessionStorage.getItem(META_BROWSER_NONCE_KEY)
   const createdAt = Number(window.sessionStorage.getItem(META_BROWSER_NONCE_CREATED_KEY))
   if (!nonce || !Number.isFinite(createdAt) || createdAt <= 0 || Date.now() - createdAt > META_BROWSER_NONCE_MAX_AGE_MS) {
     clearBrowserNonce()
@@ -43,7 +43,7 @@ function readBrowserNonce() {
 }
 
 function clearBrowserNonce() {
-  clearBrowserNonce()
+  window.sessionStorage.removeItem(META_BROWSER_NONCE_KEY)
   window.sessionStorage.removeItem(META_BROWSER_NONCE_CREATED_KEY)
 }
 
