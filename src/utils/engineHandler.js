@@ -1,5 +1,5 @@
 const { Router } = require('express');
-const { authenticateJWT } = require('../middleware/auth');
+const { authenticateJWT, requireAdmin } = require('../middleware/auth');
 const { requireBrandId, verifyBrandOwnership } = require('../middleware/brandId');
 const { engineRateLimiter } = require('../middleware/rateLimiter');
 const { dispatchEngineJob } = require('../services/engineJobs');
@@ -17,7 +17,7 @@ const { query } = require('../config/db');
  */
 function createEngineRouter(config) {
   const router = Router();
-  const stack = [authenticateJWT, requireBrandId, verifyBrandOwnership, engineRateLimiter];
+  const stack = [authenticateJWT, requireBrandId, verifyBrandOwnership, ...(adminOnly ? [requireAdmin] : []), engineRateLimiter];
 
   // POST /api/engines/:slug/run
   router.post('/run', ...stack, async (req, res, next) => {
