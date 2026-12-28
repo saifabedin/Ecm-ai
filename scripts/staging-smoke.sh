@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+API="${STAGING_API_URL:-https://ecm-ai-oauth-staging-api-final.onrender.com}"
+DASH="${STAGING_DASHBOARD_URL:-https://ecm-ai-oauth-staging-dashboard.onrender.com}"
+HEALTH_DEADLINE_SECONDS="${STAGING_HEALTH_DEADLINE_SECONDS:-360}"
+HEALTH_RETRY_INTERVAL_SECONDS="${STAGING_HEALTH_RETRY_INTERVAL_SECONDS:-10}"
+
+response_file="$(mktemp)"
+error_file="$(mktemp)"
+trap 'rm -f "$response_file" "$error_file"' EXIT
+
+echo "Staging API: $API"
+echo "Staging dashboard: $DASH"
+echo "Waiting up to ${HEALTH_DEADLINE_SECONDS}s for API readiness (Render Free cold starts are expected)."
+
+deadline=$((SECONDS + HEALTH_DEADLINE_SECONDS))
+attempt=0
+healthy=false
+
+while (( SECONDS < deadline )); do
+  attempt=$((attempt + 1))
+  : >"$response_file"
+  : >"$error_file"
+  status="$(curl --connect-timeout 10 --max-time 20 --silent --show-error \
+    --output "$response_file" --write-out '%{http_code}' "$API/health" 2>"$error_file" || true)"
+
+  if [[ "$status" =~ ^2[0-9][0-9]$ ]]; then
+    if node -e 'const fs=require("node:fs"); const body=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if(body.status!=="ok") process.exit(1);' "$response_file"; then
+      echo "API health ready on attempt $attempt (HTTP $status)."
+      cat "$response_file"
+      healthy=true
+      break
+    fi
+    echo "Health endpoint returned 2xx but unexpected JSON payload:"
+    cat "$response_file"
+    exit 1
+  fi
+
+  if [[ "$status" != "000" && "$status" != "502" && "$status" != "503" && "$status" != "504" ]]; then
+    echo "Health endpoint returned non-retryable HTTP $status."
+    cat "$response_file"
+    cat "$error_file" >&2
+    exit 1
+  fi
+
+  echo "Health attempt $attempt not ready (HTTP ${status:-000}); retrying in ${HEALTH_RETRY_INTERVAL_SECONDS}s."
+  if [[ -s "$error_file" ]]; then cat "$error_file" >&2; fi
+  sleep "$HEALTH_RETRY_INTERVAL_SECONDS"
+done
+
+if [[ "$healthy" != true ]]; then
+  echo "API did not become healthy within ${HEALTH_DEADLINE_SECONDS}s."
+  exit 1
+fi
+
+echo "Checking dashboard availability..."
+curl --fail --silent --show-error --location --head "$DASH/"
+
+expect_status() {
+  local path="$1"
+  local expected="$2"
+  local actual
+  actual="$(curl --connect-timeout 10 --max-time 20 --silent --show-error \
+    --output /dev/null --write-out '%{http_code}' "$API$path")"
+  if [[ "$actual" != "$expected" ]]; then
+    echo "Expected $path to return HTTP $expected, got $actual."
+    exit 1
+  fi
+  echo "$path returned expected HTTP $actual."
+}
+
+expect_status "/api/integrations/meta/status" "401"
+expect_status "/api/engines/jobs" "401"
+expect_status "/api/content/drafts" "401"
+
+echo "Checking credentialed CORS preflight..."
+headers="$(curl --connect-timeout 10 --max-time 20 --silent --show-error \
+  --dump-header - --output /dev/null --request OPTIONS "$API/api/integrations/meta/start" \
+  --header "Origin: $DASH" \
+  --header "Access-Control-Request-Method: POST" \
+  --header "Access-Control-Request-Headers: authorization,content-type,x-brand-id")"
+
+echo "$headers" | grep -Eiq "^access-control-allow-origin: ${DASH//./\\.}\\r?$"
+echo "$headers" | grep -Eiq '^access-control-allow-credentials: true\\r?$'
+
+echo "Staging smoke checks passed."
