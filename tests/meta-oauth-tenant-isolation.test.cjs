@@ -374,11 +374,11 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
       body: JSON.stringify({ ticket: expiredTicket, browser_nonce: expiredNonce }),
     });
     assert.equal(expiredCompletion.status, 404);
-    const expiredConnection = await client.query(
+    const expiredConnectionCheck = await client.query(
       'SELECT id FROM oauth_connections WHERE brand_id = $1 AND provider_user_id = $2',
       [brandA, 'meta-expired-user']
     );
-    assert.equal(expiredConnection.rowCount, 0);
+    assert.equal(expiredConnectionCheck.rowCount, 0);
 
     const pendingConnection = await client.query(
       'SELECT id FROM oauth_connections WHERE brand_id = $1 AND provider_user_id = $2',
