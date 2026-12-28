@@ -678,9 +678,9 @@ test('authenticated tenant users cannot trigger database migrations through the 
       },
       body: JSON.stringify({ input: { run: true } }),
     });
-    assert.equal(response.status, 503);
+    assert.equal(response.status, 401);
     const body = await response.json();
-    assert.match(body.error, /disabled/i);
+    assert.equal(body.error_code, 'SESSION_REVOKED');
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
