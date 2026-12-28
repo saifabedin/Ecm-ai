@@ -273,6 +273,13 @@ test('database-revoked non-admin cannot run paid-media engine or privileged comm
   const { user, token } = registration.body;
   await pool.query("UPDATE users SET role = 'user' WHERE user_id = $1", [user.user_id]);
 
+  const onboarding = await request('/api/onboarding/connections', {
+    method: 'POST', token, brandId: user.brand_id,
+    body: { whatsapp_number: '+910000000000' }
+  });
+  assert.equal(onboarding.status, 403);
+  assert.equal(onboarding.body.error_code, 'FORBIDDEN');
+
   const engine = await request('/api/engines/campaign-activate/run', {
     method: 'POST',
     token,
