@@ -20,7 +20,8 @@ async function authenticateJWT(req, res, next) {
     }
 
     const payload = jwt.verify(authHeader.slice(7), process.env.JWT_SECRET, { algorithms: ['HS256'] });
-    if (!payload.user_id || !payload.brand_id) {
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (!uuidPattern.test(payload.user_id || '') || !uuidPattern.test(payload.brand_id || '')) {
       return next(createError('INVALID_TOKEN', 'Access token is invalid', 401));
     }
 
