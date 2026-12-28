@@ -13,15 +13,14 @@ const logger = createLogger({
     format.json()
   ),
   transports: [
-    new transports.File({ filename: path.join(logDir, 'error.log'), level: 'error' }),
-    new transports.File({ filename: path.join(logDir, 'out.log') })
+    // Container platforms collect stdout/stderr; file-only production logs are invisible
+    // to Render and make startup failures impossible to diagnose from deploy logs.
+    new transports.Console(),
+    ...(process.env.NODE_ENV === 'production' ? [] : [
+      new transports.File({ filename: path.join(logDir, 'error.log'), level: 'error' }),
+      new transports.File({ filename: path.join(logDir, 'out.log') })
+    ])
   ]
 });
-
-if (process.env.NODE_ENV !== 'production') {
-  logger.add(new transports.Console({
-    format: format.combine(format.colorize(), format.simple())
-  }));
-}
 
 module.exports = logger;
