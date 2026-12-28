@@ -191,7 +191,7 @@ test('command routes reject anonymous callers and requests without a brand conte
     body: { command: '/status' }
   });
   assert.equal(missingBrand.status, 401);
-  assert.equal(missingBrand.body.error_code, 'SESSION_REVOKED');
+  assert.equal(missingBrand.body.error_code, 'INVALID_TOKEN');
 });
 
 test('command routes reject a caller-selected brand outside signed JWT ownership', async () => {
