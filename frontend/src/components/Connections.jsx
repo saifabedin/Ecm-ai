@@ -379,6 +379,17 @@ export default function Connections() {
 
         {metaLoading ? (
           <p className="text-sm text-gray-400">Checking Meta connection...</p>
+        ) : metaStatusError ? (
+          <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-4 space-y-3">
+            <p className="text-sm text-amber-800 dark:text-amber-200">Meta connection status could not be loaded. Your saved connection has not been changed.</p>
+            <button
+              type="button"
+              onClick={loadMetaStatus}
+              className="rounded-lg border border-amber-500 px-4 py-2 text-sm font-semibold text-amber-800 dark:text-amber-200"
+            >
+              Retry connection status
+            </button>
+          </div>
         ) : (
           <>
             {metaState.connections.map(connection => (
