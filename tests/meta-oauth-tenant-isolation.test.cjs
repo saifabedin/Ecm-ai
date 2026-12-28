@@ -411,6 +411,107 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
     );
     assert.equal(tenantBStillExists.rowCount, 1);
 
+
+    // Concurrent completion requests for one ticket must serialize at the row
+    // lock: exactly one request may consume the ticket and persist a connection.
+    const raceTicket = crypto.randomBytes(32).toString('base64url');
+    const raceNonce = crypto.randomBytes(32).toString('hex');
+    await client.query(
+      `INSERT INTO oauth_pending_connections
+        (ticket_hash, brand_id, user_id, browser_nonce_hash, provider, provider_user_id,
+         provider_user_name, access_token_ciphertext, access_token_iv, access_token_tag,
+         granted_scopes, assets, expires_at)
+       VALUES ($1, $2, $3, $4, 'meta', 'meta-race-user', 'Race Meta User',
+         $5, $6, $7, ARRAY['ads_read'], '[]'::jsonb, NOW() + INTERVAL '10 minutes')`,
+      [
+        crypto.createHash('sha256').update(raceTicket).digest('hex'), brandA, userA,
+        crypto.createHash('sha256').update(raceNonce).digest('hex'),
+        encrypted.ciphertext, encrypted.iv, encrypted.tag,
+      ]
+    );
+    const completeRace = () => fetch(base + '/meta/complete', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tokenA}`, 'x-brand-id': brandA, 'content-type': 'application/json' },
+      body: JSON.stringify({ ticket: raceTicket, browser_nonce: raceNonce }),
+    });
+    const raceResults = await Promise.all([completeRace(), completeRace()]);
+    assert.deepEqual(raceResults.map(result => result.status).sort(), [200, 404]);
+    const raceConnection = await client.query(
+      'SELECT count(*)::int AS count FROM oauth_connections WHERE brand_id = $1 AND provider_user_id = $2',
+      [brandA, 'meta-race-user']
+    );
+    assert.equal(raceConnection.rows[0].count, 1);
+
+    // OAuth callback state is one-time and expires even when Meta returns an
+    // authorization error (no external Graph request is made in this test).
+    const callbackState = crypto.randomBytes(32).toString('base64url');
+    const callbackNonce = crypto.randomBytes(32).toString('hex');
+    const callbackStateHash = crypto.createHash('sha256').update(callbackState).digest('hex');
+    await client.query(
+      `INSERT INTO oauth_states
+        (state_hash, brand_id, user_id, browser_nonce_hash, provider, expires_at)
+       VALUES ($1, $2, $3, $4, 'meta', NOW() + INTERVAL '10 minutes')`,
+      [callbackStateHash, brandA, userA,
+        crypto.createHash('sha256').update(callbackNonce).digest('hex')]
+    );
+    const callbackUrl = base + '/meta/callback?state=' + encodeURIComponent(callbackState) + '&error=access_denied';
+    const callbackFirst = await fetch(callbackUrl, { redirect: 'manual' });
+    assert.equal(callbackFirst.status, 303);
+    assert.match(callbackFirst.headers.get('location'), /meta=error/);
+    const callbackReplay = await fetch(callbackUrl, { redirect: 'manual' });
+    assert.equal(callbackReplay.status, 303);
+    assert.match(callbackReplay.headers.get('location'), /expired_or_used_state/);
+    const consumedState = await client.query(
+      'SELECT consumed_at FROM oauth_states WHERE state_hash = $1',
+      [callbackStateHash]
+    );
+    assert.ok(consumedState.rows[0].consumed_at);
+
+    const expiredCallbackState = crypto.randomBytes(32).toString('base64url');
+    const expiredCallbackHash = crypto.createHash('sha256').update(expiredCallbackState).digest('hex');
+    await client.query(
+      `INSERT INTO oauth_states
+        (state_hash, brand_id, user_id, browser_nonce_hash, provider, expires_at)
+       VALUES ($1, $2, $3, $4, 'meta', NOW() - INTERVAL '1 minute')`,
+      [expiredCallbackHash, brandA, userA,
+        crypto.createHash('sha256').update(crypto.randomBytes(32).toString('hex')).digest('hex')]
+    );
+    const expiredCallback = await fetch(
+      base + '/meta/callback?state=' + encodeURIComponent(expiredCallbackState) + '&error=access_denied',
+      { redirect: 'manual' }
+    );
+    assert.equal(expiredCallback.status, 303);
+    assert.match(expiredCallback.headers.get('location'), /expired_or_used_state/);
+
+    // A role revoked after OAuth start cannot finalize a pending connection.
+    const revokedTicket = crypto.randomBytes(32).toString('base64url');
+    const revokedNonce = crypto.randomBytes(32).toString('hex');
+    await client.query(
+      `INSERT INTO oauth_pending_connections
+        (ticket_hash, brand_id, user_id, browser_nonce_hash, provider, provider_user_id,
+         provider_user_name, access_token_ciphertext, access_token_iv, access_token_tag,
+         granted_scopes, assets, expires_at)
+       VALUES ($1, $2, $3, $4, 'meta', 'meta-revoked-role-user', 'Revoked Role User',
+         $5, $6, $7, ARRAY['ads_read'], '[]'::jsonb, NOW() + INTERVAL '10 minutes')`,
+      [
+        crypto.createHash('sha256').update(revokedTicket).digest('hex'), brandA, userA,
+        crypto.createHash('sha256').update(revokedNonce).digest('hex'),
+        encrypted.ciphertext, encrypted.iv, encrypted.tag,
+      ]
+    );
+    await client.query("UPDATE users SET role = 'user' WHERE user_id = $1", [userA]);
+    const revokedRoleCompletion = await fetch(base + '/meta/complete', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tokenA}`, 'x-brand-id': brandA, 'content-type': 'application/json' },
+      body: JSON.stringify({ ticket: revokedTicket, browser_nonce: revokedNonce }),
+    });
+    assert.equal(revokedRoleCompletion.status, 403);
+    const revokedRoleConnection = await client.query(
+      'SELECT count(*)::int AS count FROM oauth_connections WHERE brand_id = $1 AND provider_user_id = $2',
+      [brandA, 'meta-revoked-role-user']
+    );
+    assert.equal(revokedRoleConnection.rows[0].count, 0);
+
     const responseB = await fetch(base + '/meta/status', {
       headers: { authorization: `Bearer ${tokenB}`, 'x-brand-id': brandB },
     });
