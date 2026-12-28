@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { apiFetch } from '../utils/api.js'
 
@@ -12,6 +12,9 @@ function createBrowserNonce() {
 
 export default function Connections() {
   const [searchParams, setSearchParams] = useSearchParams()
+  // Prevent duplicate callback completion during StrictMode and router re-renders.
+  const processedOAuthCallbacks = useRef(new Set())
+  const completingOAuthTickets = useRef(new Set())
   const [whatsapp, setWhatsapp] = useState('')
   const [calLink, setCalLink] = useState('')
   const [saved, setSaved] = useState(false)
@@ -96,8 +99,12 @@ export default function Connections() {
   }
 
   async function finishAgencyMetaConnection(ticket) {
+    const lockKey = 'agency:' + ticket
+    if (completingOAuthTickets.current.has(lockKey)) return
+    completingOAuthTickets.current.add(lockKey)
     const browserNonce = window.sessionStorage.getItem(META_BROWSER_NONCE_KEY)
     if (!browserNonce) {
+      completingOAuthTickets.current.delete(lockKey)
       setNotice('Agency Meta authorization returned in a different browser session. Start again in this browser.')
       return
     }
@@ -111,6 +118,8 @@ export default function Connections() {
     } catch (error) {
       window.sessionStorage.removeItem(META_BROWSER_NONCE_KEY)
       setNotice(error.message || 'Agency Meta connection could not be finalized.')
+    } finally {
+      completingOAuthTickets.current.delete(lockKey)
     }
   }
 
@@ -212,8 +221,12 @@ export default function Connections() {
   useEffect(() => { loadAgencyStatus() }, [])
 
   async function finishMetaConnection(ticket) {
+    const lockKey = 'customer:' + ticket
+    if (completingOAuthTickets.current.has(lockKey)) return
+    completingOAuthTickets.current.add(lockKey)
     const browserNonce = window.sessionStorage.getItem(META_BROWSER_NONCE_KEY)
     if (!browserNonce) {
+      completingOAuthTickets.current.delete(lockKey)
       setNotice('Meta returned in a different browser session. Start Connect Meta again in this same browser.')
       return
     }
@@ -228,6 +241,8 @@ export default function Connections() {
     } catch (error) {
       window.sessionStorage.removeItem(META_BROWSER_NONCE_KEY)
       setNotice(error.message || 'Meta connection could not be finalized. Start a fresh connection.')
+    } finally {
+      completingOAuthTickets.current.delete(lockKey)
     }
   }
 
@@ -236,13 +251,21 @@ export default function Connections() {
     const reason = searchParams.get('reason')
     if (result === 'agency_complete') {
       const ticket = searchParams.get('ticket')
-      if (ticket) finishAgencyMetaConnection(ticket)
-      else setNotice('Agency Meta completion ticket is missing. Start a fresh connection.')
+      const callbackKey = 'agency:' + (ticket || 'missing-ticket')
+      if (!processedOAuthCallbacks.current.has(callbackKey)) {
+        processedOAuthCallbacks.current.add(callbackKey)
+        if (ticket) finishAgencyMetaConnection(ticket)
+        else setNotice('Agency Meta completion ticket is missing. Start a fresh connection.')
+      }
     }
     if (result === 'complete') {
       const ticket = searchParams.get('ticket')
-      if (ticket) finishMetaConnection(ticket)
-      else setNotice('Meta completion ticket is missing. Start a fresh connection.')
+      const callbackKey = 'customer:' + (ticket || 'missing-ticket')
+      if (!processedOAuthCallbacks.current.has(callbackKey)) {
+        processedOAuthCallbacks.current.add(callbackKey)
+        if (ticket) finishMetaConnection(ticket)
+        else setNotice('Meta completion ticket is missing. Start a fresh connection.')
+      }
     }
     if (result === 'error') {
       window.sessionStorage.removeItem(META_BROWSER_NONCE_KEY)
