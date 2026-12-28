@@ -127,6 +127,10 @@ test('engine dispatch persists first and completes through authenticated provide
   const brandId = brandResult.rows[0].brand_id;
 
   const userId = require('node:crypto').randomUUID();
+  await pool.query(
+    "INSERT INTO users (user_id, brand_id, email, password_hash, role) VALUES ($1, $2, $3, 'test-only', 'admin')",
+    [userId, brandId, `engine-dispatch-${userId}@example.test`]
+  );
   const token = jwt.sign(
     { user_id: userId, brand_id: brandId, role: 'admin' },
     process.env.JWT_SECRET,
@@ -172,6 +176,12 @@ test('engine job history is read-only, bounded and isolated to the authenticated
   );
   const brandA = brandAResult.rows[0].brand_id;
   const brandB = brandBResult.rows[0].brand_id;
+  const userA = require('node:crypto').randomUUID();
+  const userB = require('node:crypto').randomUUID();
+  await pool.query(
+    "INSERT INTO users (user_id, brand_id, email, password_hash, role) VALUES ($1, $2, $3, 'test-only', 'admin'), ($4, $5, $6, 'test-only', 'admin')",
+    [userA, brandA, `engine-history-a-${userA}@example.test`, userB, brandB, `engine-history-b-${userB}@example.test`]
+  );
   const jobA = require('node:crypto').randomUUID();
   const jobB = require('node:crypto').randomUUID();
 
@@ -181,12 +191,12 @@ test('engine job history is read-only, bounded and isolated to the authenticated
   );
 
   const tokenA = jwt.sign(
-    { user_id: require('node:crypto').randomUUID(), brand_id: brandA, role: 'admin' },
+    { user_id: userA, brand_id: brandA, role: 'admin' },
     process.env.JWT_SECRET,
     { algorithm: 'HS256', expiresIn: '5m' }
   );
   const tokenB = jwt.sign(
-    { user_id: require('node:crypto').randomUUID(), brand_id: brandB, role: 'admin' },
+    { user_id: userB, brand_id: brandB, role: 'admin' },
     process.env.JWT_SECRET,
     { algorithm: 'HS256', expiresIn: '5m' }
   );
