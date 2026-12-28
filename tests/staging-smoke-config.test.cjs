@@ -17,6 +17,8 @@ test('staging smoke is not triggered twice by feature push and pull request even
 test('staging smoke waits for cold-start readiness with a bounded deadline', () => {
   assert.match(workflow, /timeout-minutes: 10/);
   assert.match(smoke, /HEALTH_DEADLINE_SECONDS:-360/);
+  assert.match(smoke, /--dump-header/);
+  assert.match(smoke, /Last response headers and body/);
   assert.match(smoke, /while \(\( SECONDS < deadline \)\)/);
   assert.match(smoke, /"502" && "\$status" != "503" && "\$status" != "504"/);
   assert.match(smoke, /body\.status!=="ok"/);
