@@ -93,7 +93,13 @@ headers="$(curl --connect-timeout 10 --max-time 20 --silent --show-error \
   --header "Access-Control-Request-Method: POST" \
   --header "Access-Control-Request-Headers: authorization,content-type,x-brand-id")"
 
-echo "$headers" | grep -Eiq "^access-control-allow-origin: ${DASH//./\\.}\\r?$"
-echo "$headers" | grep -Eiq '^access-control-allow-credentials: true\\r?$'
+allow_origin="$(printf '%s\n' "$headers" | awk 'tolower($1) == "access-control-allow-origin:" { sub(/\r$/, "", $2); print $2; exit }')"
+allow_credentials="$(printf '%s\n' "$headers" | awk 'tolower($1) == "access-control-allow-credentials:" { sub(/\r$/, "", $2); print $2; exit }')"
+if [[ "$allow_origin" != "$DASH" || "${allow_credentials,,}" != "true" ]]; then
+  echo "Credentialed CORS preflight failed."
+  echo "Expected allow-origin: $DASH and allow-credentials: true."
+  echo "$headers"
+  exit 1
+fi
 
 echo "Staging smoke checks passed."
