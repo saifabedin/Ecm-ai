@@ -1,5 +1,5 @@
 const { Router } = require('express');
-const { authenticateJWT } = require('../middleware/auth');
+const { authenticateJWT, requireAdmin } = require('../middleware/auth');
 const { requireBrandId, verifyBrandOwnership } = require('../middleware/brandId');
 const { success, createError } = require('../utils/response');
 const { pingAllEngines } = require('../utils/n8n');
@@ -35,6 +35,10 @@ router.post('/', authenticateJWT, requireBrandId, verifyBrandOwnership, async (r
       `Unknown command "${command}". Valid: ${VALID_COMMANDS.join(', ')}`,
       400
     ));
+  }
+
+  if (['/deploy', '/optimize'].includes(command) && !['admin', 'super_admin'].includes(req.user.role)) {
+    return next(createError('FORBIDDEN', 'Admin role required for deployment and optimization commands', 403));
   }
 
   logger.info('Command received', { command, brand_id, user_id: req.user.user_id });
