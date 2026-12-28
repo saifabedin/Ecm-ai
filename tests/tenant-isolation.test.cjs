@@ -663,12 +663,14 @@ test('authenticated tenant users cannot trigger database migrations through the 
   const express = require('express');
   const app = express();
   app.use(express.json());
+  const { errorHandler } = require('../src/middleware/errorHandler');
   app.use('/api/engines/db-migration', dbMigrationRouter);
+  app.use(errorHandler);
   const server = app.listen(0, '127.0.0.1');
   try {
     await new Promise(resolve => server.once('listening', resolve));
     const brandId = '123e4567-e89b-42d3-a456-426614174000';
-    const token = jwt.sign({ user_id: 'test-user', brand_id: brandId, role: 'admin' }, process.env.JWT_SECRET);
+    const token = jwt.sign({ user_id: '123e4567-e89b-42d3-a456-426614174001', brand_id: brandId, role: 'admin' }, process.env.JWT_SECRET);
     const response = await fetch(`http://127.0.0.1:${server.address().port}/api/engines/db-migration/run`, {
       method: 'POST',
       headers: {
