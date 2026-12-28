@@ -1,23 +1,55 @@
-const jwt = require('jsonwebtoken');
-const { createError } = require('../utils/response');
+'use strict';
 
-function authenticateJWT(req, res, next) {
+const jwt = require('jsonwebtoken');
+const { pool } = require('../config/db');
+const { createError } = require('../utils/response');
+const logger = require('../utils/logger');
+
+async function authenticateJWT(req, res, next) {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return next(createError('UNAUTHORIZED', 'Missing or invalid Authorization header', 401));
   }
 
-  const token = authHeader.slice(7);
   try {
-    if (!process.env.JWT_SECRET) return next(createError('AUTH_CONFIG_ERROR', 'Authentication service is not configured', 500));
-    const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
-    req.user = payload; // { user_id, brand_id, role, iat, exp }
-    next();
+    if (!process.env.JWT_SECRET) {
+      return next(createError('AUTH_CONFIG_ERROR', 'Authentication service is not configured', 500));
+    }
+    if (!pool) {
+      return next(createError('AUTH_UNAVAILABLE', 'Authentication database is unavailable', 503));
+    }
+
+    const payload = jwt.verify(authHeader.slice(7), process.env.JWT_SECRET, { algorithms: ['HS256'] });
+    if (!payload.user_id || !payload.brand_id) {
+      return next(createError('INVALID_TOKEN', 'Access token is invalid', 401));
+    }
+
+    // JWT proves possession of a signed session, but mutable authorization
+    // attributes must come from the database so role changes take effect now.
+    const result = await pool.query(
+      `SELECT u.user_id, u.brand_id, u.email, u.role,
+              b.name AS brand_name, b.business_name, b.onboarding_complete
+       FROM users u
+       INNER JOIN brands b ON b.brand_id = u.brand_id
+       WHERE u.user_id = $1 AND u.brand_id = $2 AND b.is_active = TRUE`,
+      [payload.user_id, payload.brand_id]
+    );
+
+    if (!result.rows.length) {
+      return next(createError('SESSION_REVOKED', 'This account or workspace is no longer active', 401));
+    }
+
+    req.user = { ...payload, ...result.rows[0] };
+    return next();
   } catch (err) {
     if (err.name === 'TokenExpiredError') {
       return next(createError('TOKEN_EXPIRED', 'Access token has expired', 401));
     }
-    return next(createError('INVALID_TOKEN', 'Access token is invalid', 401));
+    if (err.name === 'JsonWebTokenError' || err.name === 'NotBeforeError') {
+      return next(createError('INVALID_TOKEN', 'Access token is invalid', 401));
+    }
+    logger.error('JWT identity verification failed', { error: err.message });
+    return next(createError('AUTH_UNAVAILABLE', 'Unable to verify the current session', 503));
   }
 }
 
