@@ -3,6 +3,8 @@ import { useSearchParams } from 'react-router-dom'
 import { apiFetch } from '../utils/api.js'
 
 const META_BROWSER_NONCE_KEY = 'ecm_meta_oauth_browser_nonce'
+const META_BROWSER_NONCE_CREATED_KEY = 'ecm_meta_oauth_browser_nonce_created_at'
+const META_BROWSER_NONCE_MAX_AGE_MS = 10 * 60 * 1000
 
 const OAUTH_COMPLETION_TIMEOUT_MS = 20000
 
@@ -25,6 +27,26 @@ async function completeOAuthTicket(path, ticket, browserNonce) {
   }
 }
 
+function storeBrowserNonce(nonce) {
+  window.sessionStorage.setItem(META_BROWSER_NONCE_KEY, nonce)
+  window.sessionStorage.setItem(META_BROWSER_NONCE_CREATED_KEY, String(Date.now()))
+}
+
+function readBrowserNonce() {
+  const nonce = readBrowserNonce()
+  const createdAt = Number(window.sessionStorage.getItem(META_BROWSER_NONCE_CREATED_KEY))
+  if (!nonce || !Number.isFinite(createdAt) || createdAt <= 0 || Date.now() - createdAt > META_BROWSER_NONCE_MAX_AGE_MS) {
+    clearBrowserNonce()
+    return null
+  }
+  return nonce
+}
+
+function clearBrowserNonce() {
+  clearBrowserNonce()
+  window.sessionStorage.removeItem(META_BROWSER_NONCE_CREATED_KEY)
+}
+
 function createBrowserNonce() {
   const bytes = new Uint8Array(32)
   window.crypto.getRandomValues(bytes)
@@ -36,6 +58,7 @@ export default function Connections() {
   // Prevent duplicate callback completion during StrictMode and router re-renders.
   const processedOAuthCallbacks = useRef(new Set())
   const completingOAuthTickets = useRef(new Set())
+  const activeMutations = useRef(new Set())
   const [whatsapp, setWhatsapp] = useState('')
   const [calLink, setCalLink] = useState('')
   const [saved, setSaved] = useState(false)
@@ -104,7 +127,7 @@ export default function Connections() {
     setNotice('')
     try {
       const browserNonce = createBrowserNonce()
-      window.sessionStorage.setItem(META_BROWSER_NONCE_KEY, browserNonce)
+      storeBrowserNonce(browserNonce)
       const result = await apiFetch('/api/integrations/meta/agency/start', {
         method: 'POST', body: JSON.stringify({ browser_nonce: browserNonce }),
       })
@@ -179,12 +202,16 @@ export default function Connections() {
   }
 
   async function disconnectAgencyMeta(connection) {
+    const lockKey = 'disconnect-agency:' + connection.id
+    if (activeMutations.current.has(lockKey)) return
     if (!window.confirm('Disconnect this agency Meta account? Local credentials and its account assignments will be deleted. Meta provider consent may also need removal in Business Integrations.')) return
+    activeMutations.current.add(lockKey)
     try {
       await apiFetch(`/api/integrations/meta/agency/connections/${encodeURIComponent(connection.id)}`, { method: 'DELETE' })
       setNotice('Agency Meta connection disconnected and local credentials deleted.')
       await loadAgencyStatus()
     } catch (error) { setNotice(error.message || 'Agency Meta connection could not be disconnected.') }
+    finally { activeMutations.current.delete(lockKey) }
   }
 
   async function loadMetaStatus() {
@@ -373,14 +400,17 @@ export default function Connections() {
   }
 
   async function disconnectMeta(connection) {
+    const lockKey = 'disconnect-customer:' + connection.id
+    if (activeMutations.current.has(lockKey)) return
     if (!window.confirm('Disconnect this Meta account from ECM-AI? Its saved token and selected assets will be deleted.')) return
+    activeMutations.current.add(lockKey)
     try {
       await apiFetch(`/api/integrations/meta/connections/${encodeURIComponent(connection.id)}`, { method: 'DELETE' })
       setNotice('Meta account disconnected. You can also remove ECM-AI from Meta Business Integrations to revoke its permission.')
       await loadMetaStatus()
     } catch (error) {
       setNotice(error.message || 'Meta account could not be disconnected.')
-    }
+    } finally { activeMutations.current.delete(lockKey) }
   }
 
   if (loading) return <div className="p-6 text-gray-400">Loading...</div>
