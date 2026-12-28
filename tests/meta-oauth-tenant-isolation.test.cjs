@@ -299,6 +299,26 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
     });
     assert.equal(crossTenantDelete.status, 404);
 
+    // Owner disconnect must remove only this tenant's local credentials/assets.
+    const ownerDisconnect = await fetch(base + `/meta/connections/${connectionA}`, {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${tokenA}`, 'x-brand-id': brandA },
+    });
+    assert.equal(ownerDisconnect.status, 200);
+    const ownerDisconnectBody = await ownerDisconnect.json();
+    assert.equal(ownerDisconnectBody.disconnected, true);
+    assert.equal(ownerDisconnectBody.revoke_in_meta_settings, true);
+    const removedLocalConnection = await client.query(
+      'SELECT count(*)::int AS count FROM oauth_connections WHERE id = $1 AND brand_id = $2',
+      [connectionA, brandA]
+    );
+    assert.equal(removedLocalConnection.rows[0].count, 0);
+    const otherTenantConnection = await client.query(
+      'SELECT count(*)::int AS count FROM oauth_connections WHERE id = $1 AND brand_id = $2',
+      [connectionB, brandB]
+    );
+    assert.equal(otherTenantConnection.rows[0].count, 1);
+
     const browserNonce = crypto.randomBytes(32).toString('hex');
     const completionTicket = crypto.randomBytes(32).toString('base64url');
     const ticketHash = crypto.createHash('sha256').update(completionTicket).digest('hex');
