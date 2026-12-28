@@ -808,3 +808,18 @@ test('legacy memory vault rejects whitespace-padded global/default tenant IDs', 
   }
   assert.match(getVaultPath('tenant-a', 'research', 'memory-1'), /tenants[\\/]tenant-a[\\/]/);
 });
+
+test('admin authorization middleware rejects non-admin roles and allows current admin roles', () => {
+  const { requireAdmin } = require('../src/middleware/auth');
+  const invoke = (role) => {
+    const req = { user: role ? { role } : null };
+    let error;
+    requireAdmin(req, {}, (nextError) => { error = nextError; });
+    return error;
+  };
+  assert.equal(invoke('user')?.status, 403);
+  assert.equal(invoke('manager')?.status, 403);
+  assert.equal(invoke(undefined)?.status, 403);
+  assert.equal(invoke('admin'), undefined);
+  assert.equal(invoke('super_admin'), undefined);
+});
