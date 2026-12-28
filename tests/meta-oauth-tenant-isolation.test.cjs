@@ -231,6 +231,40 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
     });
     assert.equal(mismatch.status, 403);
 
+    // Campaign/insights reads must not cross tenant boundaries and must fail
+    // closed for locally expired tokens before attempting a Meta API request.
+    const crossTenantCampaigns = await fetch(base + '/meta/campaigns?account_id=act_20002', {
+      headers: { authorization: `Bearer ${tokenA}`, 'x-brand-id': brandA },
+    });
+    assert.equal(crossTenantCampaigns.status, 404);
+
+    const expiredConnection = (await client.query(
+      `INSERT INTO oauth_connections
+        (brand_id, provider, provider_user_id, provider_user_name,
+         access_token_ciphertext, access_token_iv, access_token_tag,
+         granted_scopes, connected_by_user_id, status, token_expires_at)
+       VALUES ($1, 'meta', 'expired-meta-user', 'Expired Meta User',
+         $2, $3, $4, ARRAY['ads_read','business_management'], $5, 'connected',
+         NOW() - INTERVAL '1 minute') RETURNING id`,
+      [brandA, encrypted.ciphertext, encrypted.iv, encrypted.tag, userA]
+    )).rows[0].id;
+    await client.query(
+      `INSERT INTO oauth_assets
+        (connection_id, brand_id, provider_asset_id, asset_type, name, selected)
+       VALUES ($1, $2, 'act_30003', 'ad_account', 'Expired Token Account', TRUE)`,
+      [expiredConnection, brandA]
+    );
+
+    const expiredCampaigns = await fetch(base + '/meta/campaigns?account_id=act_30003', {
+      headers: { authorization: `Bearer ${tokenA}`, 'x-brand-id': brandA },
+    });
+    assert.equal(expiredCampaigns.status, 401);
+
+    const expiredInsights = await fetch(base + '/meta/insights?account_id=act_30003&date_preset=last_7d', {
+      headers: { authorization: `Bearer ${tokenA}`, 'x-brand-id': brandA },
+    });
+    assert.equal(expiredInsights.status, 401);
+
     const crossTenantSelection = await fetch(base + '/meta/assets', {
       method: 'PUT',
       headers: {
