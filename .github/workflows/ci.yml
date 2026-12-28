@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, feature/*, repair/**]
+    branches: [main, repair/**]
   pull_request:
     branches: [main]
 
@@ -28,6 +28,7 @@ jobs:
           cache: "npm"
       - run: npm ci
       - run: npm run check:syntax
+      - run: bash -n scripts/staging-smoke.sh
 
   test:
     runs-on: ubuntu-latest
@@ -129,27 +130,13 @@ jobs:
 
   staging-smoke:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: [lint, syntax, test, build]
-    if: >-
-      github.ref == 'refs/heads/feature/tenant-scoped-oauth-integrations' ||
-      (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/tenant-scoped-oauth-integrations')
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/tenant-scoped-oauth-integrations'
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - name: Verify staging API and dashboard
-        run: |
-          set -euo pipefail
-          API="https://ecm-ai-oauth-staging-api-final.onrender.com"
-          DASH="https://ecm-ai-oauth-staging-dashboard.onrender.com"
-          curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 10 "$API/health"
-          curl --fail --silent --show-error --head "$DASH/"
-          code=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$API/api/integrations/meta/status")
-          test "$code" = "401"
-          jobs_code=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$API/api/engines/jobs")
-          test "$jobs_code" = "401"
-          drafts_code=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$API/api/content/drafts")
-          test "$drafts_code" = "401"
-          headers=$(curl --silent --show-error --dump-header - --output /dev/null --request OPTIONS "$API/api/integrations/meta/start" \
-            --header "Origin: $DASH" \
-            --header "Access-Control-Request-Method: POST" \
-            --header "Access-Control-Request-Headers: authorization,content-type,x-brand-id")
-          echo "$headers" | grep -iq "access-control-allow-origin: $DASH"
-          echo "$headers" | grep -iq "access-control-allow-credentials: true"
+        run: bash scripts/staging-smoke.sh
