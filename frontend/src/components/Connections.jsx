@@ -30,6 +30,7 @@ export default function Connections() {
   const [agencyAssignments, setAgencyAssignments] = useState([])
   const [agencyClients, setAgencyClients] = useState([])
   const [agencyLoading, setAgencyLoading] = useState(true)
+  const [agencyStatusError, setAgencyStatusError] = useState(false)
   const [agencyBusy, setAgencyBusy] = useState(false)
   const [agencySelectedAccount, setAgencySelectedAccount] = useState('')
   const [agencySelectedClient, setAgencySelectedClient] = useState('')
@@ -50,8 +51,12 @@ export default function Connections() {
     if (clients.status === 'fulfilled') setAgencyClients(clients.value.clients || [])
     if (clientRequests.status === 'fulfilled') setClientAgencyRequests(clientRequests.value.assignments || [])
     const adminFailure = [workspace, status, assignments, clients].some(result => result.status === 'rejected')
-    if (adminFailure && clientRequests.status === 'rejected') {
-      setNotice('Agency workspace controls are available to admins. Client access requests could not be loaded.')
+    const anyFailure = adminFailure || clientRequests.status === 'rejected'
+    setAgencyStatusError(anyFailure)
+    if (anyFailure) {
+      setNotice(adminFailure
+        ? 'Some agency workspace details could not be loaded. Retry to refresh the agency connection status.'
+        : 'Agency client access requests could not be loaded. Retry to refresh the agency workspace.')
     }
     setAgencyLoading(false)
   }
@@ -486,7 +491,18 @@ export default function Connections() {
           <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Agency-managed accounts</h2>
           <p className="text-sm text-gray-500 dark:text-gray-400">Connect an agency-owned Meta account once, then assign verified ad accounts to separate client workspaces. Client-owned connections remain independent.</p>
         </div>
-        {agencyLoading ? <p className="text-sm text-gray-400">Loading agency workspace...</p> : (
+        {agencyLoading ? <p className="text-sm text-gray-400">Loading agency workspace...</p> : agencyStatusError ? (
+          <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-4 space-y-3">
+            <p className="text-sm text-amber-800 dark:text-amber-200">Some agency connection or assignment details are temporarily unavailable. Existing connections and assignments have not been changed.</p>
+            <button
+              type="button"
+              onClick={loadAgencyStatus}
+              className="rounded-lg border border-amber-500 px-4 py-2 text-sm font-semibold text-amber-800 dark:text-amber-200"
+            >
+              Retry agency status
+            </button>
+          </div>
+        ) : (
           <>
             {!agencyWorkspace ? (
               <div className="space-y-2">
