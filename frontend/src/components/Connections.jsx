@@ -497,9 +497,11 @@ export default function Connections() {
             <button
               type="button"
               onClick={loadAgencyStatus}
-              className="rounded-lg border border-amber-500 px-4 py-2 text-sm font-semibold text-amber-800 dark:text-amber-200"
+              disabled={agencyLoading}
+              aria-busy={agencyLoading}
+              className="rounded-lg border border-amber-500 px-4 py-2 text-sm font-semibold text-amber-800 dark:text-amber-200 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Retry agency status
+              {agencyLoading ? 'Retrying...' : 'Retry agency status'}
             </button>
           </div>
         ) : (
