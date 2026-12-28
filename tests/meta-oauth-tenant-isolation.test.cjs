@@ -346,6 +346,40 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
       body: JSON.stringify({ ticket: completionTicket, browser_nonce: browserNonce }),
     });
     assert.equal(replayedCompletion.status, 404);
+
+    // Expired completion tickets must fail closed and never persist a connection.
+    const expiredTicket = crypto.randomBytes(32).toString('base64url');
+    const expiredNonce = crypto.randomBytes(32).toString('hex');
+    await client.query(
+      `INSERT INTO oauth_pending_connections
+        (ticket_hash, brand_id, user_id, browser_nonce_hash, provider, provider_user_id,
+         provider_user_name, access_token_ciphertext, access_token_iv, access_token_tag,
+         granted_scopes, assets, expires_at)
+       VALUES ($1, $2, $3, $4, 'meta', 'meta-expired-user', 'Expired Meta User',
+         $5, $6, $7, ARRAY['ads_read','business_management'], '[]'::jsonb,
+         NOW() - INTERVAL '1 minute')`,
+      [
+        crypto.createHash('sha256').update(expiredTicket).digest('hex'),
+        brandA,
+        userA,
+        crypto.createHash('sha256').update(expiredNonce).digest('hex'),
+        encrypted.ciphertext,
+        encrypted.iv,
+        encrypted.tag,
+      ]
+    );
+    const expiredCompletion = await fetch(base + '/meta/complete', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tokenA}`, 'x-brand-id': brandA, 'content-type': 'application/json' },
+      body: JSON.stringify({ ticket: expiredTicket, browser_nonce: expiredNonce }),
+    });
+    assert.equal(expiredCompletion.status, 404);
+    const expiredConnection = await client.query(
+      'SELECT id FROM oauth_connections WHERE brand_id = $1 AND provider_user_id = $2',
+      [brandA, 'meta-expired-user']
+    );
+    assert.equal(expiredConnection.rowCount, 0);
+
     const pendingConnection = await client.query(
       'SELECT id FROM oauth_connections WHERE brand_id = $1 AND provider_user_id = $2',
       [brandA, 'meta-pending-user']
