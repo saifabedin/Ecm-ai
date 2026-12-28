@@ -15,7 +15,7 @@ const { query } = require('../config/db');
  * @param {string} config.name       - display name (e.g. 'EC Engine 1: Brand Knowledge')
  * @param {string} config.description
  */
-function createEngineRouter(config) {
+function createEngineRouter({ slug, name, description, adminOnly = false }) {
   const router = Router();
   const stack = [authenticateJWT, requireBrandId, verifyBrandOwnership, ...(adminOnly ? [requireAdmin] : []), engineRateLimiter];
 
@@ -26,7 +26,7 @@ function createEngineRouter(config) {
       const brand_id = req.brand_id;
 
       const { job_id } = await dispatchEngineJob({
-        slug: config.slug,
+        slug,
         brand_id,
         actorRole: req.user?.role,
         payload: { input, options },
@@ -34,8 +34,8 @@ function createEngineRouter(config) {
 
       return success(res, {
         brand_id,
-        engine_id: config.slug,
-        engine_name: config.name,
+        engine_id: slug,
+        engine_name: name,
         job_id,
         status: 'queued',
         estimated_seconds: 30
