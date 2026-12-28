@@ -150,7 +150,7 @@ test('engine routes reject a JWT whose user identity is absent from the database
     body: { input: { prompt: 'must not run' } }
   });
   assert.equal(response.status, 401);
-  assert.equal(response.body.error_code, 'SESSION_REVOKED');
+  assert.equal(response.body.error_code, 'INVALID_TOKEN');
 });
 
 test('engine routes reject a JWT for a non-existent user before evaluating caller-supplied tenant headers', async () => {
@@ -169,7 +169,7 @@ test('engine routes reject a JWT for a non-existent user before evaluating calle
     body: { input: { prompt: 'must not run' } }
   });
   assert.equal(response.status, 401);
-  assert.equal(response.body.error_code, 'SESSION_REVOKED');
+  assert.equal(response.body.error_code, 'INVALID_TOKEN');
 });
 
 test('command routes reject anonymous callers and requests without a brand context', async () => {
@@ -210,7 +210,7 @@ test('command routes reject a caller-selected brand outside signed JWT ownership
     body: { command: '/status' }
   });
   assert.equal(response.status, 401);
-  assert.equal(response.body.error_code, 'SESSION_REVOKED');
+  assert.equal(response.body.error_code, 'INVALID_TOKEN');
 });
 
 test('legacy scrypt seed credentials are accepted and upgraded to bcrypt', async () => {
