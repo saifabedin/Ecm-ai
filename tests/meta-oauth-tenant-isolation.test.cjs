@@ -637,6 +637,34 @@ test('agency workspace provisioning is admin-only, tenant-scoped and idempotent'
     });
     assert.equal(replay.status, 404);
 
+
+    const expiredAgencyTicket = crypto.randomBytes(32).toString('base64url');
+    const expiredAgencyNonce = crypto.randomBytes(32).toString('hex');
+    await client.query(
+      `INSERT INTO agency_meta_oauth_pending
+       (ticket_hash, agency_id, owner_brand_id, user_id, browser_nonce_hash,
+        provider_user_id, provider_user_name, access_token_ciphertext, access_token_iv,
+        access_token_tag, granted_scopes, assets, expires_at)
+       VALUES ($1, $2, $3, $4, $5, 'expired-agency-user', 'Expired Agency User',
+         $6, $7, $8, ARRAY['ads_read'], '[]'::jsonb, NOW() - INTERVAL '1 minute')`,
+      [
+        crypto.createHash('sha256').update(expiredAgencyTicket).digest('hex'),
+        workspaceId, brandA, userA,
+        crypto.createHash('sha256').update(expiredAgencyNonce).digest('hex'),
+        Buffer.from('encrypted-expired-token'), crypto.randomBytes(12), crypto.randomBytes(16),
+      ]
+    );
+    const expiredAgencyCompletion = await fetch(base.replace('/workspace', '/complete'), {
+      method: 'POST', headers: headersA,
+      body: JSON.stringify({ ticket: expiredAgencyTicket, browser_nonce: expiredAgencyNonce }),
+    });
+    assert.equal(expiredAgencyCompletion.status, 404);
+    const expiredAgencyConnection = await client.query(
+      'SELECT count(*)::int AS count FROM agency_meta_connections WHERE agency_id = $1 AND provider_user_id = $2',
+      [workspaceId, 'expired-agency-user']
+    );
+    assert.equal(expiredAgencyConnection.rows[0].count, 0);
+
     const agencyStatus = await fetch(base.replace('/workspace', '/status'), { headers: headersA });
     assert.equal(agencyStatus.status, 200);
     const statusBody = await agencyStatus.json();
