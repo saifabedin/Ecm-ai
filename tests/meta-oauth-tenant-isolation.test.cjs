@@ -604,6 +604,13 @@ test('agency workspace provisioning is admin-only, tenant-scoped and idempotent'
     const afterRevoke = await fetch(assignmentUrl, { headers: headersA });
     assert.equal((await afterRevoke.json()).assignments[0].status, 'revoked');
 
+    // Revoked agency access must disappear from the client's actionable queue.
+    const clientAfterRevoke = await fetch(base.replace('/workspace', '/client-assignments'), {
+      headers: { authorization: `Bearer ${tokenB}`, 'x-brand-id': brandB },
+    });
+    assert.equal(clientAfterRevoke.status, 200);
+    assert.equal((await clientAfterRevoke.json()).assignments.length, 0);
+
     const disconnected = await fetch(
       `${base.replace('/workspace', '/connections')}/${agencyConnection.rows[0].id}`,
       { method: 'DELETE', headers: headersA }
