@@ -448,6 +448,7 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
     const oauthEnvKeys = [
       'META_OAUTH_ENABLED', 'META_APP_ID', 'META_APP_SECRET',
       'META_LOGIN_CONFIG_ID', 'META_OAUTH_REDIRECT_URI',
+      'OAUTH_FRONTEND_URL', 'FRONTEND_URL',
       'OAUTH_TOKEN_ENCRYPTION_KEY',
     ];
     const previousOAuthEnv = Object.fromEntries(oauthEnvKeys.map(key => [key, process.env[key]]));
@@ -457,6 +458,8 @@ test('Meta connection status, assets and disconnect are isolated by verified bra
       META_APP_SECRET: 'test-meta-secret',
       META_LOGIN_CONFIG_ID: 'test-login-config',
       META_OAUTH_REDIRECT_URI: 'https://api.example.test/api/integrations/meta/callback',
+      OAUTH_FRONTEND_URL: 'https://frontend.example.test',
+      FRONTEND_URL: 'https://frontend.example.test',
       OAUTH_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('hex'),
     });
     // OAuth callback state is one-time and expires even when Meta returns an
