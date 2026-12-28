@@ -4,6 +4,27 @@ import { apiFetch } from '../utils/api.js'
 
 const META_BROWSER_NONCE_KEY = 'ecm_meta_oauth_browser_nonce'
 
+const OAUTH_COMPLETION_TIMEOUT_MS = 20000
+
+async function completeOAuthTicket(path, ticket, browserNonce) {
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), OAUTH_COMPLETION_TIMEOUT_MS)
+  try {
+    return await apiFetch(path, {
+      method: 'POST',
+      body: JSON.stringify({ ticket, browser_nonce: browserNonce }),
+      signal: controller.signal,
+    })
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      throw new Error('Meta completion timed out. The server may have processed the ticket; refresh connection status before starting a new connection.')
+    }
+    throw error
+  } finally {
+    window.clearTimeout(timeout)
+  }
+}
+
 function createBrowserNonce() {
   const bytes = new Uint8Array(32)
   window.crypto.getRandomValues(bytes)
@@ -109,9 +130,7 @@ export default function Connections() {
       return
     }
     try {
-      const result = await apiFetch('/api/integrations/meta/agency/complete', {
-        method: 'POST', body: JSON.stringify({ ticket, browser_nonce: browserNonce }),
-      })
+      const result = await completeOAuthTicket('/api/integrations/meta/agency/complete', ticket, browserNonce)
       window.sessionStorage.removeItem(META_BROWSER_NONCE_KEY)
       setNotice(`Agency Meta connected. ${result.discovered_asset_count || 0} assets discovered; only verified owned ad accounts can be assigned.`)
       await loadAgencyStatus()
@@ -231,10 +250,7 @@ export default function Connections() {
       return
     }
     try {
-      const result = await apiFetch('/api/integrations/meta/complete', {
-        method: 'POST',
-        body: JSON.stringify({ ticket, browser_nonce: browserNonce }),
-      })
+      const result = await completeOAuthTicket('/api/integrations/meta/complete', ticket, browserNonce)
       window.sessionStorage.removeItem(META_BROWSER_NONCE_KEY)
       setNotice(`Meta connected. ${result.asset_count || 0} business assets found; choose the ad accounts to enable.`)
       await loadMetaStatus()
