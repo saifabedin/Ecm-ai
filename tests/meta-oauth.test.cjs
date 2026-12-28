@@ -61,6 +61,22 @@ test('AES-256-GCM token encryption uses unique IVs and authenticates ciphertext'
   assert.throws(() => decryptAccessToken(first, Buffer.alloc(16)), /32-byte/);
 });
 
+test('AES-256-GCM token key rotation decrypts with the old key and re-encrypts with the new key', () => {
+  const oldKey = crypto.randomBytes(32);
+  const newKey = crypto.randomBytes(32);
+  const original = encryptAccessToken('rotation-test-token', oldKey);
+
+  // Rotation must first authenticate/decrypt the old ciphertext, then encrypt
+  // with a fresh IV under the new key. Never attempt in-place key substitution.
+  const plaintext = decryptAccessToken(original, oldKey);
+  const rotated = encryptAccessToken(plaintext, newKey);
+
+  assert.equal(decryptAccessToken(rotated, newKey), 'rotation-test-token');
+  assert.notDeepEqual(rotated.iv, original.iv);
+  assert.throws(() => decryptAccessToken(original, newKey));
+  assert.throws(() => decryptAccessToken(rotated, oldKey));
+});
+
 test('Meta OAuth configuration fails closed unless explicitly enabled and complete', () => {
   assert.deepEqual(getMetaConfig({ META_OAUTH_ENABLED: 'false' }), { enabled: false, version: 'v27.0' });
   const complete = {
