@@ -123,6 +123,9 @@ export default function Connections() {
   }
 
   async function connectAgencyMeta() {
+    const lockKey = 'connect-agency-meta'
+    if (activeMutations.current.has(lockKey)) return
+    activeMutations.current.add(lockKey)
     setAgencyBusy(true)
     setNotice('')
     try {
@@ -136,9 +139,10 @@ export default function Connections() {
       }
       window.location.assign(result.authorization_url)
     } catch (error) {
-      window.sessionStorage.removeItem(META_BROWSER_NONCE_KEY)
+      clearBrowserNonce()
       setNotice(error.message || 'Agency Meta authorization could not be started.')
       setAgencyBusy(false)
+      activeMutations.current.delete(lockKey)
     }
   }
 
@@ -146,7 +150,7 @@ export default function Connections() {
     const lockKey = 'agency:' + ticket
     if (completingOAuthTickets.current.has(lockKey)) return
     completingOAuthTickets.current.add(lockKey)
-    const browserNonce = window.sessionStorage.getItem(META_BROWSER_NONCE_KEY)
+    const browserNonce = readBrowserNonce()
     if (!browserNonce) {
       completingOAuthTickets.current.delete(lockKey)
       setNotice('Agency Meta authorization returned in a different browser session. Start again in this browser.')
@@ -154,11 +158,11 @@ export default function Connections() {
     }
     try {
       const result = await completeOAuthTicket('/api/integrations/meta/agency/complete', ticket, browserNonce)
-      window.sessionStorage.removeItem(META_BROWSER_NONCE_KEY)
+      clearBrowserNonce()
       setNotice(`Agency Meta connected. ${result.discovered_asset_count || 0} assets discovered; only verified owned ad accounts can be assigned.`)
       await loadAgencyStatus()
     } catch (error) {
-      window.sessionStorage.removeItem(META_BROWSER_NONCE_KEY)
+      clearBrowserNonce()
       setNotice(error.message || 'Agency Meta connection could not be finalized.')
     } finally {
       completingOAuthTickets.current.delete(lockKey)
@@ -270,7 +274,7 @@ export default function Connections() {
     const lockKey = 'customer:' + ticket
     if (completingOAuthTickets.current.has(lockKey)) return
     completingOAuthTickets.current.add(lockKey)
-    const browserNonce = window.sessionStorage.getItem(META_BROWSER_NONCE_KEY)
+    const browserNonce = readBrowserNonce()
     if (!browserNonce) {
       completingOAuthTickets.current.delete(lockKey)
       setNotice('Meta returned in a different browser session. Start Connect Meta again in this same browser.')
@@ -278,11 +282,11 @@ export default function Connections() {
     }
     try {
       const result = await completeOAuthTicket('/api/integrations/meta/complete', ticket, browserNonce)
-      window.sessionStorage.removeItem(META_BROWSER_NONCE_KEY)
+      clearBrowserNonce()
       setNotice(`Meta connected. ${result.asset_count || 0} business assets found; choose the ad accounts to enable.`)
       await loadMetaStatus()
     } catch (error) {
-      window.sessionStorage.removeItem(META_BROWSER_NONCE_KEY)
+      clearBrowserNonce()
       setNotice(error.message || 'Meta connection could not be finalized. Start a fresh connection.')
     } finally {
       completingOAuthTickets.current.delete(lockKey)
@@ -311,7 +315,7 @@ export default function Connections() {
       }
     }
     if (result === 'error') {
-      window.sessionStorage.removeItem(META_BROWSER_NONCE_KEY)
+      clearBrowserNonce()
       const messages = {
         invalid_state: 'The Meta login session could not be verified. Please try again.',
         expired_or_used_state: 'The Meta login request expired or was already used. Please reconnect.',
@@ -342,11 +346,14 @@ export default function Connections() {
   }
 
   async function connectMeta() {
+    const lockKey = 'connect-customer-meta'
+    if (activeMutations.current.has(lockKey)) return
+    activeMutations.current.add(lockKey)
     setMetaConnecting(true)
     setNotice('')
     try {
       const browserNonce = createBrowserNonce()
-      window.sessionStorage.setItem(META_BROWSER_NONCE_KEY, browserNonce)
+      storeBrowserNonce(browserNonce)
       const result = await apiFetch('/api/integrations/meta/start', {
         method: 'POST',
         body: JSON.stringify({ browser_nonce: browserNonce }),
@@ -356,9 +363,10 @@ export default function Connections() {
       }
       window.location.assign(result.authorization_url)
     } catch (error) {
-      window.sessionStorage.removeItem(META_BROWSER_NONCE_KEY)
+      clearBrowserNonce()
       setNotice(error.message || 'Meta authorization could not be started.')
       setMetaConnecting(false)
+      activeMutations.current.delete(lockKey)
     }
   }
 
