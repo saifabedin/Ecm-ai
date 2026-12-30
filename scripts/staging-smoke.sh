@@ -39,7 +39,7 @@ while (( SECONDS < deadline )); do
     exit 1
   fi
 
-  routing_state="$(awk 'tolower($1) == "x-render-routing:" { gsub(/\\r/, "", $2); value=$2 } END { print value }' "$headers_file")"
+  routing_state="$(tr -d '\r' <"$headers_file" | awk 'tolower($1) == "x-render-routing:" { value=$2 } END { print value }')"
   if [[ "$status" == "502" && "$routing_state" == "no-deploy" ]]; then
     echo "Render returned HTTP 502 with x-render-routing: no-deploy."
     echo "This is an infrastructure/deployment routing failure, not an application health response."
