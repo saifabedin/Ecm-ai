@@ -23,6 +23,7 @@ while (( SECONDS < deadline )); do
   attempt=$((attempt + 1))
   : >"$response_file"
   : >"$error_file"
+  : >"$headers_file"
   status="$(curl --connect-timeout 10 --max-time 20 --silent --show-error \
     --dump-header "$headers_file" --output "$response_file" --write-out '%{http_code}' "$API/health" 2>"$error_file" || true)"
 
@@ -35,6 +36,19 @@ while (( SECONDS < deadline )); do
     fi
     echo "Health endpoint returned 2xx but unexpected JSON payload:"
     cat "$response_file"
+    exit 1
+  fi
+
+  routing_state="$(awk 'tolower($1) == "x-render-routing:" { gsub(/\\r/, "", $2); value=$2 } END { print value }' "$headers_file")"
+  if [[ "$status" == "502" && "$routing_state" == "no-deploy" ]]; then
+    echo "Render returned HTTP 502 with x-render-routing: no-deploy."
+    echo "This is an infrastructure/deployment routing failure, not an application health response."
+    echo "Check Render service suspension, free-instance-hour allowance, latest deploy and Git deployment connection."
+    echo "Response headers:"
+    cat "$headers_file"
+    echo "Response body:"
+    head -c 2000 "$response_file"
+    echo
     exit 1
   fi
 
