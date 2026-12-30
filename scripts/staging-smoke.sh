@@ -24,7 +24,7 @@ while (( SECONDS < deadline )); do
   : >"$response_file"
   : >"$error_file"
   status="$(curl --connect-timeout 10 --max-time 20 --silent --show-error \
-    --output "$response_file" --write-out '%{http_code}' "$API/health" 2>"$error_file" || true)"
+    --dump-header "$headers_file" --output "$response_file" --write-out '%{http_code}' "$API/health" 2>"$error_file" || true)"
 
   if [[ "$status" =~ ^2[0-9][0-9]$ ]]; then
     if node -e 'const fs=require("node:fs"); const body=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if(body.status!=="ok") process.exit(1);' "$response_file"; then
