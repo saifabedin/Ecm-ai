@@ -95,9 +95,6 @@ export default function ContentCalendar() {
     caption: '',
   })
 
-  // Frequency settings
-  const [postsPerWeek, setPostsPerWeek] = useState(5)
-  const [dailyPosting, setDailyPosting] = useState(false)
 
   /* ─── Calendar data ─── */
   const calendarCells = useMemo(() => getCalendarDays(currentYear, currentMonth), [currentYear, currentMonth])
@@ -110,11 +107,6 @@ export default function ContentCalendar() {
   const tomorrowKey = dateKey(today.getFullYear(), today.getMonth(), today.getDate() + 1)
 
   /* ─── Week count for frequency ─── */
-  const totalPostsThisMonth = scheduledPosts.filter(p => p.date.startsWith(`${currentYear}-${String(currentMonth+1).padStart(2,'0')}`)).length
-  const weeksInMonth = Math.ceil(new Date(currentYear, currentMonth + 1, 0).getDate() / 7)
-  const targetPosts = postsPerWeek * weeksInMonth
-  const isBelowTarget = totalPostsThisMonth < targetPosts
-  const tomorrowPosts = postsForDate(tomorrowKey)
 
   /* ─── Data loading ─── */
 useEffect(() => {
@@ -200,15 +192,6 @@ useEffect(() => {
           </p>
         </div>
       )}
-      {isBelowTarget && (
-        <div className="mb-4 flex items-center gap-3 rounded-xl border border-brand-500/20 bg-brand-50 px-5 py-3 dark:bg-brand-500/5 dark:border-brand-500/20">
-          <Info size={16} className="text-brand-500 shrink-0" />
-          <p className="text-sm text-gray-700 dark:text-gray-300">
-            You have <span className="font-bold text-brand-500">{totalPostsThisMonth}</span> posts this month — target is <span className="font-bold">{targetPosts}</span> ({postsPerWeek}/week). Keep scheduling!
-          </p>
-        </div>
-      )}
-
       {/* ─── Two Column Layout ─── */}
       <div className="grid grid-cols-1 lg:grid-cols-10 gap-6">
 
@@ -306,47 +289,6 @@ useEffect(() => {
             </div>
           </div>
 
-          {/* ─── Frequency Settings ─── */}
-          <div className="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03]">
-            <div className="flex items-center gap-2 mb-4">
-              <Settings2 size={15} className="text-brand-500" />
-              <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Posting Frequency</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-6">
-              <div className="flex items-center gap-3">
-                <label className="text-sm text-gray-600 dark:text-gray-400">Posts per week</label>
-                <div className="relative">
-                  <select
-                    value={postsPerWeek}
-                    onChange={(e) => setPostsPerWeek(Number(e.target.value))}
-                    className="h-9 rounded-lg border border-gray-200 bg-white px-3 pr-8 text-sm text-gray-800 shadow-theme-xs focus:border-brand-500 focus:outline-none dark:border-gray-800 dark:bg-white/[0.03] dark:text-white/90 appearance-none cursor-pointer"
-                  >
-                    {[1,2,3,4,5,6,7].map(n => <option key={n} value={n}>{n}</option>)}
-                  </select>
-                  <div className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2">
-                    <svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="text-gray-400"/></svg>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-sm text-gray-600 dark:text-gray-400">Daily posting</label>
-                <button
-                  onClick={() => setDailyPosting(!dailyPosting)}
-                  className={`relative w-10 h-[22px] rounded-full transition-colors ${dailyPosting ? 'bg-brand-500' : 'bg-gray-200 dark:bg-gray-700'}`}
-                >
-                  <span className={`absolute top-[3px] w-4 h-4 rounded-full bg-white shadow transition-all ${dailyPosting ? 'left-[22px]' : 'left-[3px]'}`} />
-                </button>
-              </div>
-
-              <div className="ml-auto flex items-center gap-2">
-                <Sparkles size={14} className="text-amber-500" />
-                <span className="text-xs text-gray-500 dark:text-gray-400">
-                  Best days: <span className="font-semibold text-gray-700 dark:text-gray-300">Tue, Thu, Sat</span>
-                </span>
-              </div>
-            </div>
-          </div>
         </div>
 
         {/* ═══ RIGHT: Draft Panel ═══ */}
@@ -364,8 +306,8 @@ useEffect(() => {
               {drafts.length === 0 && (
                 <div className="py-8 text-center">
                   <CheckCircle2 size={24} className="mx-auto mb-2 text-success-500" />
-                  <p className="text-sm font-semibold text-gray-500 dark:text-gray-400">All drafts scheduled!</p>
-                  <p className="text-xs text-gray-400 mt-0.5">Create new content to add drafts.</p>
+                  <p className="text-sm font-semibold text-gray-500 dark:text-gray-400">No saved drafts yet</p>
+                  <p className="text-xs text-gray-400 mt-0.5">Create content and save it to this workspace.</p>
                 </div>
               )}
 
@@ -375,9 +317,6 @@ useEffect(() => {
                 return (
                   <div
                     key={draft.id}
-                    draggable
-                    onDragStart={() => handleDragStart(draft)}
-                    onDragEnd={handleDragEnd}
                     onClick={() => setDetailDraft(draft)}
                     className="group flex items-start gap-3 p-3 rounded-xl border border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-white/[0.02] hover:border-gray-200 dark:hover:border-gray-700 hover:shadow-theme-xs cursor-grab active:cursor-grabbing transition-all pointer-events-auto active:scale-95"
                   >
@@ -407,7 +346,7 @@ useEffect(() => {
             {/* Tip */}
             <div className="px-5 py-3 border-t border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-white/[0.01]">
               <p className="text-[11px] text-gray-400 dark:text-gray-500 text-center">
-                💡 Drag a draft onto a calendar day to schedule it
+                Scheduling is not enabled yet. Drafts remain saved in your workspace.
               </p>
             </div>
           </div>
