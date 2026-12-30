@@ -112,19 +112,20 @@ export default function CreateContent() {
       }
       const queued = await startEngineJob('content-generation', payload)
       const result = await waitForEngineJob('content-generation', queued.job_id)
-      if (result && result.result) {
-        const content = result.result
-        setGeneratedContent({
-          hook: content.hook || '',
-          body: content.body || '',
-          cta: content.cta || '',
-          caption: content.caption || '',
-          hashtags: content.hashtags || '',
-          script: content.script || '',
-          hookVariations: content.hookVariations || [],
-        })
-        setCaption(content.caption || '')
+      if (!result?.result || typeof result.result !== 'object' || Array.isArray(result.result)) {
+        throw new Error('The content engine completed without returning generated content.')
       }
+      const content = result.result
+      setGeneratedContent({
+        hook: content.hook || '',
+        body: content.body || '',
+        cta: content.cta || '',
+        caption: content.caption || '',
+        hashtags: content.hashtags || '',
+        script: content.script || '',
+        hookVariations: Array.isArray(content.hookVariations) ? content.hookVariations : [],
+      })
+      setCaption(content.caption || '')
     } catch (err) {
       setGenerationError(err.message || 'Content generation failed. Please try again.')
       console.error('Generation failed:', err)
@@ -147,25 +148,22 @@ export default function CreateContent() {
         tone: inputs.tone,
         regenerate: true,
       }
-      const queued = await apiFetch('/api/engines/content-generation/run', {
-        method: 'POST',
-        body: JSON.stringify({ input: payload, options: {} }),
-      })
-      if (!queued.job_id) throw new Error('The content engine did not return a job ID.')
-      const result = await pollJobStatus(queued.job_id)
-      if (result && result.result) {
-        const content = result.result
-        setGeneratedContent({
-          hook: content.hook || '',
-          body: content.body || '',
-          cta: content.cta || '',
-          caption: content.caption || '',
-          hashtags: content.hashtags || '',
-          script: content.script || '',
-          hookVariations: content.hookVariations || [],
-        })
-        setCaption(content.caption || '')
+      const queued = await startEngineJob('content-generation', payload)
+      const result = await waitForEngineJob('content-generation', queued.job_id)
+      if (!result?.result || typeof result.result !== 'object' || Array.isArray(result.result)) {
+        throw new Error('The content engine completed without returning generated content.')
       }
+      const content = result.result
+      setGeneratedContent({
+        hook: content.hook || '',
+        body: content.body || '',
+        cta: content.cta || '',
+        caption: content.caption || '',
+        hashtags: content.hashtags || '',
+        script: content.script || '',
+        hookVariations: Array.isArray(content.hookVariations) ? content.hookVariations : [],
+      })
+      setCaption(content.caption || '')
     } catch (err) {
       setGenerationError(err.message || 'Content regeneration failed. Please try again.')
       console.error('Regeneration failed:', err)
