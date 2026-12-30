@@ -11,7 +11,12 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env'
 
 const { createDatabasePool } = require('../../backend/db/postgres.cjs');
 const { runMigrationRegistry } = require('../../backend/db/migration-registry.cjs');
-const { assertExistingColumnTypes, assertExistingConstraintContract } = require('../../backend/db/schema-contract.cjs');
+const { assertExistingColumnTypes, assertExistingConstraintContract, assertDatabaseSchemaContract } = require('../../backend/db/schema-contract.cjs');
+const { steps: oauthIntegrationSteps } = require('../../backend/db/oauth-migrations.cjs');
+const { steps: hybridAdsSteps } = require('../../backend/db/hybrid-ads-migrations.cjs');
+const { steps: oauthBrowserBindingSteps } = require('../../backend/db/oauth-browser-binding-migrations.cjs');
+const { steps: contentWorkflowSteps } = require('../../backend/db/content-workflow-migrations.cjs');
+const { steps: agencyAdsSteps, forwardSteps: agencyAdsForwardSteps } = require('../../backend/db/agency-ads-migrations.cjs');
 
 
 // ─── Migration Steps ──────────────────────────────────────────────────────────
@@ -295,7 +300,94 @@ async function migrate() {
     await assertExistingColumnTypes(client);
     await assertExistingConstraintContract(client);
     const result = await runMigrationRegistry(client, [
-      { family: 'uuid-brand', version: 1, name: 'uuid-brand-baseline', steps },
+      {
+        family: 'uuid-brand',
+        version: 1,
+        name: 'uuid-brand-baseline',
+        steps,
+        // Preserve the exact historical checksum found in the staging ledger.
+        // Accept it only when the complete UUID-brand schema is present.
+        acceptedHistoricalChecksums: [
+          '1ae39c111d20c9e8fdade6854f861db3a8c040780f5e767b86d90dbf39b908fe',
+        ],
+        verifyHistoricalState: async (dbClient) => {
+          await assertDatabaseSchemaContract(dbClient, ['brands', 'users', 'engine_jobs', 'agent_logs', 'commands']);
+        },
+      },
+      {
+        family: 'z-oauth-integrations',
+        version: 1,
+        name: 'tenant-scoped-oauth-integrations',
+        steps: oauthIntegrationSteps,
+        // Preserve the exact historical checksum found in the staging ledger.
+        // Accept it only when the OAuth schema is fully present and compatible.
+        acceptedHistoricalChecksums: [
+          '0118a4f820a1bd765f0bfb4a759abc329f7b0fd66bdef978a9f16bba35817c86',
+        ],
+        verifyHistoricalState: async (dbClient) => {
+          await assertDatabaseSchemaContract(dbClient, [
+            'oauth_states',
+            'oauth_connections',
+            'oauth_assets',
+            'oauth_audit_events',
+            'oauth_ad_account_preferences',
+            'oauth_pending_connections',
+          ]);
+        },
+      },
+      {
+        family: 'zz-hybrid-ads',
+        version: 1,
+        name: 'tenant-scoped-hybrid-ad-account-preferences',
+        steps: hybridAdsSteps,
+        // Staging already applied the original v1 checksum before the global
+        // provider-asset uniqueness constraint was added. Accept that exact
+        // historical checksum only after verifying the resulting constraint.
+        acceptedHistoricalChecksums: [
+          'e7b6661f8f6188505e8a25b0fdc042379469d943c397695824ae8b13079d149b',
+        ],
+        verifyHistoricalState: async (dbClient) => {
+          const verified = await dbClient.query(
+            `SELECT EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conrelid = 'public.oauth_ad_account_preferences'::regclass
+                 AND conname = 'oauth_ad_account_preferences_provider_asset_unique'
+                 AND contype = 'u'
+             ) AS provider_asset_unique`,
+          );
+          if (!verified.rows[0]?.provider_asset_unique) {
+            throw new Error('Historical hybrid ad preferences schema is missing provider-asset uniqueness');
+          }
+        },
+      },
+      {
+        family: 'zzz-oauth-browser-binding',
+        version: 1,
+        name: 'browser-bound-oauth-completion-handoff',
+        steps: oauthBrowserBindingSteps,
+        // The original staging handoff schema is present; accept only its exact
+        // recorded checksum after verifying the column, table, and expiry index.
+        acceptedHistoricalChecksums: [
+          'cad98da87a847012d34988522b95b47712a76966045df240f45cc242948af1e3',
+        ],
+        verifyHistoricalState: async (dbClient) => {
+          const verified = await dbClient.query(
+            `SELECT
+               EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = 'public' AND table_name = 'oauth_states'
+                   AND column_name = 'browser_nonce_hash') AS browser_nonce_hash,
+               to_regclass('public.oauth_pending_connections') IS NOT NULL AS pending_table,
+               to_regclass('public.idx_oauth_pending_connections_expiry') IS NOT NULL AS expiry_index`,
+          );
+          const state = verified.rows[0];
+          if (!state?.browser_nonce_hash || !state?.pending_table || !state?.expiry_index) {
+            throw new Error('Historical browser-bound OAuth handoff schema is incomplete');
+          }
+        },
+      },
+      { family: 'zzzz-content-workflows', version: 1, name: 'tenant-scoped-content-drafts', steps: contentWorkflowSteps },
+      { family: 'zzzzz-agency-ads', version: 1, name: 'isolated-agency-meta-connections-and-client-assignments', steps: agencyAdsSteps },
+      { family: 'zzzzz-agency-ads', version: 2, name: 'prevent-concurrent-pending-agency-ad-account-assignments', steps: agencyAdsForwardSteps },
     ], (step) => {
       process.stdout.write(`  ⏳  ${step.name} ... `);
     });

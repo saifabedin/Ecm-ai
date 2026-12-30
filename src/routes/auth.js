@@ -188,6 +188,10 @@ router.post('/login', authRateLimiter, async (req, res, next) => {
   }
 });
 
+router.get('/me', authenticateJWT, (req, res) => {
+  return success(res, { user: publicUser(req.user) });
+});
+
 router.post('/change-password', authenticateJWT, async (req, res, next) => {
   const { currentPassword, newPassword } = req.body || {};
   if (typeof currentPassword !== 'string' || !currentPassword || !validatePassword(newPassword)) {

@@ -663,12 +663,14 @@ test('authenticated tenant users cannot trigger database migrations through the 
   const express = require('express');
   const app = express();
   app.use(express.json());
+  const { errorHandler } = require('../src/middleware/errorHandler');
   app.use('/api/engines/db-migration', dbMigrationRouter);
+  app.use(errorHandler);
   const server = app.listen(0, '127.0.0.1');
   try {
     await new Promise(resolve => server.once('listening', resolve));
     const brandId = '123e4567-e89b-42d3-a456-426614174000';
-    const token = jwt.sign({ user_id: 'test-user', brand_id: brandId, role: 'admin' }, process.env.JWT_SECRET);
+    const token = jwt.sign({ user_id: '123e4567-e89b-42d3-a456-426614174001', brand_id: brandId, role: 'admin' }, process.env.JWT_SECRET);
     const response = await fetch(`http://127.0.0.1:${server.address().port}/api/engines/db-migration/run`, {
       method: 'POST',
       headers: {
@@ -678,9 +680,9 @@ test('authenticated tenant users cannot trigger database migrations through the 
       },
       body: JSON.stringify({ input: { run: true } }),
     });
-    assert.equal(response.status, 503);
+    assert.equal(response.status, 401);
     const body = await response.json();
-    assert.match(body.error, /disabled/i);
+    assert.equal(body.error_code, 'SESSION_REVOKED');
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
@@ -805,4 +807,19 @@ test('legacy memory vault rejects whitespace-padded global/default tenant IDs', 
     assert.throws(() => getVaultPath(tenantId, 'research', 'memory-1'), /verified tenant identifier/i);
   }
   assert.match(getVaultPath('tenant-a', 'research', 'memory-1'), /tenants[\\/]tenant-a[\\/]/);
+});
+
+test('admin authorization middleware rejects non-admin roles and allows current admin roles', () => {
+  const { requireAdmin } = require('../src/middleware/auth');
+  const invoke = (role) => {
+    const req = { user: role ? { role } : null };
+    let error;
+    requireAdmin(req, {}, (nextError) => { error = nextError; });
+    return error;
+  };
+  assert.equal(invoke('user')?.status, 403);
+  assert.equal(invoke('manager')?.status, 403);
+  assert.equal(invoke(undefined)?.status, 403);
+  assert.equal(invoke('admin'), undefined);
+  assert.equal(invoke('super_admin'), undefined);
 });

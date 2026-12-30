@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react'
-import { apiFetch } from '../../utils/api.js'
+import React, { useState } from 'react'
+import { startEngineJob, waitForEngineJob } from '../../utils/engineJobs.js'
 import { Image, Wand2, RefreshCw, AlertCircle, Download, Sparkles } from 'lucide-react'
 
 const STYLES = ['photorealistic', 'digital art', 'illustration', 'cinematic', 'minimalist', 'corporate']
@@ -13,51 +13,26 @@ export default function ImageStudio() {
   const [result, setResult] = useState(null)
   const [error, setError] = useState(null)
   const [jobId, setJobId] = useState(null)
-  const pollIntervalRef = useRef(null)
-
-  useEffect(() => () => { if (pollIntervalRef.current) clearInterval(pollIntervalRef.current) }, [])
 
   const handleGenerate = async () => {
-    if (!prompt.trim()) return
+    if (!prompt.trim() || generating) return
     setGenerating(true)
     setError(null)
     setResult(null)
+    setJobId(null)
     try {
-      const data = await apiFetch('/api/orchestrator', {
-        method: 'POST',
-        body: JSON.stringify({
-          jobType: 'image',
-          prompt,
-          style,
-          size,
-        }),
+      const queued = await startEngineJob('image-generation', { prompt, style, size })
+      setJobId(queued.job_id)
+      const completed = await waitForEngineJob('image-generation', queued.job_id, {
+        maxAttempts: 40,
+        intervalMs: 3000,
       })
-      setJobId(data.jobId)
-      pollJob(data.jobId)
+      setResult(completed)
     } catch (e) {
-      setError(e.message)
+      setError(e.message || 'Image generation failed.')
+    } finally {
       setGenerating(false)
     }
-  }
-
-  const pollJob = (id) => {
-    let attempts = 0
-    pollIntervalRef.current = setInterval(async () => {
-      attempts++
-      try {
-        const data = await apiFetch(`/api/jobs/${id}`)
-        if (data.state === 'completed' || data.state === 'failed' || attempts > 40) {
-          setResult(data)
-          setGenerating(false)
-          clearInterval(pollIntervalRef.current)
-        }
-      } catch {
-        if (attempts > 40) {
-          setGenerating(false)
-          clearInterval(pollIntervalRef.current)
-        }
-      }
-    }, 3000)
   }
 
   const imageUrl = result?.result?.imageUrl || result?.result?.image_url || result?.result?.url

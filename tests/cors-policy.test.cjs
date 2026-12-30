@@ -26,6 +26,14 @@ test('production CORS allows only configured frontend and allowlist origins', as
   assert.equal(await checkOrigin(options, 'https://attacker.example'), false);
 });
 
+test('production CORS includes the canonical OAuth frontend origin', async () => {
+  const options = createCorsOptions({
+    NODE_ENV: 'production',
+    OAUTH_FRONTEND_URL: 'https://staging.example.test',
+  });
+  assert.equal(await checkOrigin(options, 'https://staging.example.test'), true);
+});
+
 test('production CORS denies browser origins when no allowlist is configured', async () => {
   const options = createCorsOptions({ NODE_ENV: 'production' });
   assert.equal(await checkOrigin(options, 'https://attacker.example'), false);

@@ -6,14 +6,9 @@ services:
     environment:
       NODE_ENV: production
       PORT: "4000"
-      # env_file may contain localhost; override it for Compose networking.
-      REDIS_URL: redis://redis:6379
     ports:
       - "${PORT:-4000}:4000"
     restart: unless-stopped
-    depends_on:
-      redis:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/health"]
       interval: 30s
@@ -37,21 +32,8 @@ services:
       redis:
         condition: service_healthy
 
-  # This service is a fail-closed placeholder, not a real MCP implementation.
-  # Keep it out of the default production stack until protocol support exists.
-  mcp:
-    profiles: ["mcp-placeholder"]
-    build: .
-    command: node backend/mcp/server.cjs
-    env_file: .env
-    environment:
-      NODE_ENV: production
-      REDIS_URL: redis://redis:6379
-    ports:
-      - "127.0.0.1:3000:3000"
-    restart: unless-stopped
-
   redis:
+    profiles: ["legacy-worker-quarantined"]
     image: redis:7-alpine
     command: redis-server --bind 0.0.0.0 --save ""
     ports:

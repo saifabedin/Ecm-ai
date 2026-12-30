@@ -22,6 +22,7 @@ export default function KnowledgeGalaxy() {
   const [filter, setFilter] = useState('');
   const [stats, setStats] = useState(null);
   const [trace, setTrace] = useState(null);
+  const [error, setError] = useState('');
   const [tab, setTab] = useState('galaxy');
   const svgRef = useRef();
   const transform = useRef({ x: 0, y: 0, k: 1 });
@@ -151,9 +152,12 @@ export default function KnowledgeGalaxy() {
   const handleMouseUp = () => { dragging.current = null; };
 
   const nodeTypes = [...new Set(nodes.map(n => n.node_type))];
+  const edgeList = Array.isArray(edges) ? edges : [...(edges?.incoming || []), ...(edges?.outgoing || [])];
+  const outgoingEdges = Array.isArray(edges) ? [] : (edges?.outgoing || []);
 
   return (
     <div className="p-6 max-w-7xl mx-auto">
+      {error && <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div>}
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Knowledge Galaxy</h1>
@@ -196,11 +200,11 @@ export default function KnowledgeGalaxy() {
             <span>Connections: {selected.connection_count || 0}</span>
             <span>Activity: {selected.activity_score || 0}</span>
           </div>
-          {edges.outgoing.length > 0 && (
+          {outgoingEdges.length > 0 && (
             <div className="mt-2">
               <span className="text-xs text-gray-500">Outgoing:</span>
               <div className="flex gap-1 flex-wrap mt-1">
-                {edges.outgoing.slice(0, 10).map(e => <span key={e.id} className="px-2 py-0.5 bg-blue-100 text-blue-800 rounded text-xs">→ {e.target_label || e.target_id.substring(0, 8)}</span>)}
+                {outgoingEdges.slice(0, 10).map(e => <span key={e.id} className="px-2 py-0.5 bg-blue-100 text-blue-800 rounded text-xs">→ {e.target_label || e.target_id.substring(0, 8)}</span>)}
               </div>
             </div>
           )}
@@ -213,7 +217,7 @@ export default function KnowledgeGalaxy() {
           className="bg-gray-50 dark:bg-gray-900">
           <g transform={`translate(${transform.current.x},${transform.current.y}) scale(${transform.current.k})`}>
             {/* Edges */}
-            {edges.length > 0 && edges.map(e => {
+            {edgeList.length > 0 && edgeList.map(e => {
               const s = layout.find(n => n.id === e.source_id);
               const t = layout.find(n => n.id === e.target_id);
               if (!s || !t) return null;

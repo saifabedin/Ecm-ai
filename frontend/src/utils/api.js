@@ -1,3 +1,5 @@
+import { isSessionAuthenticationFailure } from './authErrors.js'
+
 const API_BASE = (import.meta.env.VITE_API_URL || window.location.origin).replace(/\/+$/, '');
 
 function getAuthHeaders() {
@@ -27,17 +29,26 @@ export async function apiFetch(path, options = {}) {
 
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
+    credentials: options.credentials || 'include',
     headers,
   });
 
-  if (response.status === 401) {
+  let data = {};
+  try {
+    data = await response.json();
+  } catch {
+    data = {};
+  }
+
+  // Only clear the app session when the API rejects the JWT itself. Provider
+  // authorization failures (e.g. Meta token reauthorization) must not log out
+  // the FixMyLeads user.
+  if (response.status === 401 && isSessionAuthenticationFailure(data.error_code)) {
     localStorage.removeItem('auth_token');
     localStorage.removeItem('auth_user');
     window.location.hash = '#/login';
     throw new Error('Session expired');
   }
-
-  const data = await response.json();
 
   if (!response.ok) {
     throw new Error(data.error || data.message || 'Request failed');

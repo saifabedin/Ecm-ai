@@ -21,12 +21,5 @@
       }
     }
   },
-  "mcp": {
-    "filesystem": {
-      "url": "http://localhost:3000",
-      "enabled": true,
-      "apiKeyKey": "MCP_API_KEY"
-    }
-  },
   "allow": ["Bash(node *)", "Bash(npm *)", "Bash(pm2 *)", "Bash(curl *)", "Read(/*)", "WebSearch", "WebFetch(*)"]
 }

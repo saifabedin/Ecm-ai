@@ -127,6 +127,10 @@ test('engine dispatch persists first and completes through authenticated provide
   const brandId = brandResult.rows[0].brand_id;
 
   const userId = require('node:crypto').randomUUID();
+  await pool.query(
+    "INSERT INTO users (user_id, brand_id, email, password_hash, role) VALUES ($1, $2, $3, 'test-only', 'admin')",
+    [userId, brandId, `engine-dispatch-${userId}@example.test`]
+  );
   const token = jwt.sign(
     { user_id: userId, brand_id: brandId, role: 'admin' },
     process.env.JWT_SECRET,
@@ -158,4 +162,69 @@ test('engine dispatch persists first and completes through authenticated provide
     output: 'CI workflow completed',
   });
   assert.equal(stored.rows[0].error, null);
+});
+
+
+test('engine job history is read-only, bounded and isolated to the authenticated tenant', async () => {
+  const brandAResult = await pool.query(
+    'INSERT INTO brands (name, business_name) VALUES ($1, $1) RETURNING brand_id',
+    ['Engine History Tenant A']
+  );
+  const brandBResult = await pool.query(
+    'INSERT INTO brands (name, business_name) VALUES ($1, $1) RETURNING brand_id',
+    ['Engine History Tenant B']
+  );
+  const brandA = brandAResult.rows[0].brand_id;
+  const brandB = brandBResult.rows[0].brand_id;
+  const userA = require('node:crypto').randomUUID();
+  const userB = require('node:crypto').randomUUID();
+  await pool.query(
+    "INSERT INTO users (user_id, brand_id, email, password_hash, role) VALUES ($1, $2, $3, 'test-only', 'admin'), ($4, $5, $6, 'test-only', 'admin')",
+    [userA, brandA, `engine-history-a-${userA}@example.test`, userB, brandB, `engine-history-b-${userB}@example.test`]
+  );
+  const jobA = require('node:crypto').randomUUID();
+  const jobB = require('node:crypto').randomUUID();
+
+  await pool.query(
+    "INSERT INTO engine_jobs (job_id, brand_id, engine_slug, status, payload, created_at, updated_at) VALUES ($1, $2, 'brand-knowledge', 'queued', '{}'::jsonb, NOW(), NOW()), ($3, $4, 'brand-knowledge', 'queued', '{}'::jsonb, NOW(), NOW())",
+    [jobA, brandA, jobB, brandB]
+  );
+
+  const tokenA = jwt.sign(
+    { user_id: userA, brand_id: brandA, role: 'admin' },
+    process.env.JWT_SECRET,
+    { algorithm: 'HS256', expiresIn: '5m' }
+  );
+  const tokenB = jwt.sign(
+    { user_id: userB, brand_id: brandB, role: 'admin' },
+    process.env.JWT_SECRET,
+    { algorithm: 'HS256', expiresIn: '5m' }
+  );
+
+  const ownResponse = await fetch(`${apiBaseUrl}/api/engines/jobs?limit=10`, {
+    headers: { Authorization: `Bearer ${tokenA}`, 'x-brand-id': brandA },
+  });
+  const ownBody = await ownResponse.json();
+  assert.equal(ownResponse.status, 200);
+  assert.ok(ownBody.jobs.some(job => job.job_id === jobA));
+  assert.ok(ownBody.jobs.every(job => job.job_id !== jobB));
+  assert.equal(ownBody.jobs.some(job => Object.hasOwn(job, 'payload') || Object.hasOwn(job, 'error')), false);
+
+  const crossTenantResponse = await fetch(`${apiBaseUrl}/api/engines/jobs`, {
+    headers: { Authorization: `Bearer ${tokenA}`, 'x-brand-id': brandB },
+  });
+  assert.equal(crossTenantResponse.status, 403);
+
+  const otherTenantResponse = await fetch(`${apiBaseUrl}/api/engines/jobs`, {
+    headers: { Authorization: `Bearer ${tokenB}`, 'x-brand-id': brandB },
+  });
+  const otherTenantBody = await otherTenantResponse.json();
+  assert.equal(otherTenantResponse.status, 200);
+  assert.ok(otherTenantBody.jobs.some(job => job.job_id === jobB));
+  assert.ok(otherTenantBody.jobs.every(job => job.job_id !== jobA));
+
+  const invalidLimit = await fetch(`${apiBaseUrl}/api/engines/jobs?limit=500`, {
+    headers: { Authorization: `Bearer ${tokenA}`, 'x-brand-id': brandA },
+  });
+  assert.equal(invalidLimit.status, 400);
 });

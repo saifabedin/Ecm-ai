@@ -45,18 +45,18 @@ export default function ContentForm({ inputs, onChange }) {
 
   return (
     <div className="space-y-4">
-      {/* Clinic Name */}
+      {/* Business Name */}
       <div>
         <div className={labelClass}>
           <Building2 size={14} className="text-gray-400" />
-          <span className={labelTextClass}>Clinic Name</span>
+          <span className={labelTextClass}>Business Name</span>
         </div>
         <input
           type="text"
           value={inputs.clinicName}
           onChange={(e) => handleChange('clinicName', e.target.value)}
           className={inputBaseClass}
-          placeholder="e.g. BrightSmile Dental"
+          placeholder="e.g. Your business name"
         />
       </div>
 
@@ -71,7 +71,7 @@ export default function ContentForm({ inputs, onChange }) {
           value={inputs.location}
           onChange={(e) => handleChange('location', e.target.value)}
           className={inputBaseClass}
-          placeholder="e.g. Los Angeles, CA"
+          placeholder="e.g. Kolkata, India"
         />
       </div>
 

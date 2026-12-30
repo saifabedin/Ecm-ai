@@ -1,7 +1,7 @@
 'use strict';
 
 const { Router } = require('express');
-const { authenticateJWT } = require('../middleware/auth');
+const { authenticateJWT, requireAdmin } = require('../middleware/auth');
 const { requireBrandId, verifyBrandOwnership } = require('../middleware/brandId');
 const { query } = require('../config/db');
 const { success, createError } = require('../utils/response');
@@ -11,7 +11,20 @@ const ALLOWED_NICHES = new Set(['dental', 'real_estate', 'agency', 'general']);
 
 router.use(authenticateJWT, requireBrandId, verifyBrandOwnership);
 
-router.post('/niche', async (req, res, next) => {
+router.get('/status', async (req, res, next) => {
+  try {
+    const result = await query(
+      'SELECT whatsapp_number, cal_link, niche, onboarding_complete FROM brands WHERE brand_id = $1',
+      [req.brand_id]
+    );
+    if (!result.rows.length) return next(createError('BRAND_NOT_FOUND', 'Business workspace was not found', 404));
+    return success(res, result.rows[0]);
+  } catch {
+    return next(createError('ONBOARDING_STATUS_FAILED', 'Connection settings could not be loaded', 500));
+  }
+});
+
+router.post('/niche', requireAdmin, async (req, res, next) => {
   const { niche, business_name } = req.body || {};
   if (!ALLOWED_NICHES.has(niche) || typeof business_name !== 'string' ||
       !business_name.trim() || business_name.trim().length > 255) {
@@ -29,7 +42,7 @@ router.post('/niche', async (req, res, next) => {
   }
 });
 
-router.post('/connections', async (req, res, next) => {
+router.post('/connections', requireAdmin, async (req, res, next) => {
   const body = req.body || {};
   const whatsapp = typeof body.whatsapp_number === 'string' ? body.whatsapp_number.trim() : '';
   const calLink = typeof body.cal_link === 'string' ? body.cal_link.trim() : '';
@@ -51,7 +64,7 @@ router.post('/connections', async (req, res, next) => {
   }
 });
 
-router.post('/complete', async (req, res, next) => {
+router.post('/complete', requireAdmin, async (req, res, next) => {
   try {
     const result = await query(
       'UPDATE brands SET onboarding_complete = TRUE WHERE brand_id = $1 RETURNING brand_id',

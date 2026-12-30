@@ -15,6 +15,7 @@ function createCorsOptions(env = process.env) {
   const configuredOrigins = new Set(
     [
       normalizeOrigin(env.FRONTEND_URL),
+      normalizeOrigin(env.OAUTH_FRONTEND_URL),
       ...(typeof env.ALLOWED_ORIGINS === 'string' ? env.ALLOWED_ORIGINS.split(',').map(normalizeOrigin) : []),
     ].filter(Boolean)
   );
@@ -31,6 +32,7 @@ function createCorsOptions(env = process.env) {
       return callback(null, false);
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+    credentials: true,
     allowedHeaders: ['Content-Type', 'Authorization', 'x-brand-id'],
   };
 }

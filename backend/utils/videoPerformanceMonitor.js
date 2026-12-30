@@ -124,13 +124,6 @@ class VideoPerformanceMonitor {
         const result = await originalEngine4(input);
 
         if (result.success) {
-          // Determine fallback level based on result
-          let fallbackLevel = 1;
-          if (result.data.video_url.includes('sample-videos.com')) {
-            fallbackLevel = 4;
-          }
-          // Add more fallback detection logic as needed
-
           this.logJobSuccess(jobContext, result);
         } else {
           this.logJobFailure(jobContext, new Error(result.error || 'Unknown failure'), 4);

@@ -9,6 +9,11 @@ const logger = require('./utils/logger');
 
 const app = express();
 
+// Render terminates the public connection at one trusted reverse proxy.
+// Trust exactly one proxy hop; do not use "true", which would trust arbitrary
+// forwarded chains and allow client-IP spoofing in rate-limit decisions.
+app.set('trust proxy', 1);
+
 // ─── Security & Parsing ───────────────────────────────────────────────────────
 app.use(helmet());
 app.use(cors(createCorsOptions()));
@@ -46,7 +51,7 @@ app.use((req, res) => {
   });
 });
 
-// ─── Error Handler ────────────────────────────────────────────────────────────
+// ─── Error Handler ───────────────────────────────────────────────────────────
 app.use(errorHandler);
 
 module.exports = app;

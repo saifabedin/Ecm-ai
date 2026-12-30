@@ -5,6 +5,13 @@ const { query } = require('../config/db');
 const { triggerWorkflow, resolveWebhookUrl, WEBHOOK_MAP } = require('../utils/engineWebhook');
 const logger = require('../utils/logger');
 
+const CAMPAIGN_WRITE_ENGINES = new Set([
+  'ads-management',
+  'campaign-creator',
+  'campaign-activate',
+  'optimization-spider',
+]);
+
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function createEngineJobDispatcher({
@@ -13,20 +20,36 @@ function createEngineJobDispatcher({
   createJobId = uuidv4,
   loggerInstance = logger,
   getCallbackSecret = () => process.env.ENGINE_CALLBACK_SECRET,
+  resolveWebhookUrlFn = resolveWebhookUrl,
+  isCampaignWritesEnabled = () => process.env.META_CAMPAIGN_WRITES_ENABLED === 'true',
 } = {}) {
-  return async function dispatchEngineJob({ slug, brand_id, payload = {}, initiated_by = null } = {}) {
+  return async function dispatchEngineJob({ slug, brand_id, payload = {}, initiated_by = null, actorRole = null } = {}) {
     if (typeof brand_id !== 'string' || !UUID_V4_RE.test(brand_id)) {
       throw new TypeError('A valid UUID v4 brand_id is required to dispatch an engine job');
     }
     if (typeof slug !== 'string' || !Object.prototype.hasOwnProperty.call(WEBHOOK_MAP, slug)) {
       throw new TypeError('A registered engine slug is required to dispatch an engine job');
     }
+    if (CAMPAIGN_WRITE_ENGINES.has(slug)) {
+      if (!isCampaignWritesEnabled()) {
+        const error = new Error('Campaign write operations are disabled until Meta grants the required permissions and the platform is explicitly enabled.');
+        error.status = 403;
+        error.error_code = 'CAMPAIGN_WRITES_DISABLED';
+        throw error;
+      }
+      if (!['admin', 'super_admin'].includes(actorRole)) {
+        const error = new Error('Only a workspace administrator can trigger campaign write operations.');
+        error.status = 403;
+        error.error_code = 'CAMPAIGN_WRITES_ADMIN_REQUIRED';
+        throw error;
+      }
+    }
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
       throw new TypeError('Engine job payload must be a JSON object');
     }
 
     // Require a valid provider-neutral webhook target and callback secret before creating a job.
-    resolveWebhookUrl(slug);
+    resolveWebhookUrlFn(slug);
     const callbackSecret = getCallbackSecret();
     if (typeof callbackSecret !== 'string' || callbackSecret.trim().length < 32) {
       throw new Error('ENGINE_CALLBACK_SECRET must contain at least 32 characters before dispatch');

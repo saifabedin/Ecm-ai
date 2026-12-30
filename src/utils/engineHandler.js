@@ -1,5 +1,5 @@
 const { Router } = require('express');
-const { authenticateJWT } = require('../middleware/auth');
+const { authenticateJWT, requireAdmin } = require('../middleware/auth');
 const { requireBrandId, verifyBrandOwnership } = require('../middleware/brandId');
 const { engineRateLimiter } = require('../middleware/rateLimiter');
 const { dispatchEngineJob } = require('../services/engineJobs');
@@ -15,9 +15,9 @@ const { query } = require('../config/db');
  * @param {string} config.name       - display name (e.g. 'EC Engine 1: Brand Knowledge')
  * @param {string} config.description
  */
-function createEngineRouter(config) {
+function createEngineRouter({ slug, name, description, adminOnly = false }) {
   const router = Router();
-  const stack = [authenticateJWT, requireBrandId, verifyBrandOwnership, engineRateLimiter];
+  const stack = [authenticateJWT, requireBrandId, verifyBrandOwnership, ...(adminOnly ? [requireAdmin] : []), engineRateLimiter];
 
   // POST /api/engines/:slug/run
   router.post('/run', ...stack, async (req, res, next) => {
@@ -26,21 +26,22 @@ function createEngineRouter(config) {
       const brand_id = req.brand_id;
 
       const { job_id } = await dispatchEngineJob({
-        slug: config.slug,
+        slug,
         brand_id,
+        actorRole: req.user?.role,
         payload: { input, options },
       });
 
       return success(res, {
         brand_id,
-        engine_id: config.slug,
-        engine_name: config.name,
+        engine_id: slug,
+        engine_name: name,
         job_id,
         status: 'queued',
         estimated_seconds: 30
       }, 202);
     } catch (err) {
-      next(createError('ENGINE_RUN_FAILED', err.message, 502));
+      next(createError(err.error_code || 'ENGINE_RUN_FAILED', err.message, err.status || 502));
     }
   });
 

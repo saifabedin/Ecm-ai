@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react'
+import React, { useState, useCallback, useEffect } from 'react'
 import {
   Wand2,
   Copy,
@@ -17,6 +17,7 @@ import PhoneMockup from './PhoneMockup'
 import OutputDetails from './OutputDetails'
 import VideoGenerator from './VideoGenerator'
 import { apiFetch } from '../../utils/api.js'
+import { startEngineJob, waitForEngineJob } from '../../utils/engineJobs.js'
 
 export default function CreateContent() {
   /* ─── Tabs ─── */
@@ -24,37 +25,81 @@ export default function CreateContent() {
 
   /* ─── State ─── */
   const [prompt, setPrompt] = useState(
-    'Create a short-form video script promoting professional teeth whitening services. The content should educate viewers on why professional whitening is safer and more effective than DIY methods. Include a compelling hook, key benefits, and a clear call to action for booking.'
+    'Create engaging social media content for my business. Include a compelling hook, useful information, a clear call to action, and a platform-appropriate caption.'
   )
   const [inputs, setInputs] = useState({
-    clinicName: 'BrightSmile Dental',
-    location: 'Los Angeles, CA',
-    audience: 'young-adults',
-    goal: 'bookings',
+    clinicName: '',
+    location: '',
+    audience: 'general',
+    goal: 'awareness',
     tone: 'friendly',
     avatarImage: null,
   })
   const [selectedPlatform, setSelectedPlatform] = useState('instagram')
   const [generatedContent, setGeneratedContent] = useState(null)
   const [isGenerating, setIsGenerating] = useState(false)
+  const [generationError, setGenerationError] = useState('')
   const [caption, setCaption] = useState('')
   const [copiedCaption, setCopiedCaption] = useState(false)
   const [copiedScript, setCopiedScript] = useState(false)
+
   const [savedDraft, setSavedDraft] = useState(false)
+  const [drafts, setDrafts] = useState([])
+  const [selectedDraftId, setSelectedDraftId] = useState('')
+  const [draftTitle, setDraftTitle] = useState('')
+  const [draftBusy, setDraftBusy] = useState(false)
+  const [draftNotice, setDraftNotice] = useState('')
+
+  const loadDrafts = useCallback(async () => {
+    try {
+      const result = await apiFetch('/api/content/drafts?limit=100')
+      setDrafts(Array.isArray(result.drafts) ? result.drafts : [])
+    } catch (error) {
+      setDraftNotice(error.message || 'Saved drafts could not be loaded.')
+    }
+  }, [])
+
+  useEffect(() => {
+    loadDrafts()
+  }, [loadDrafts])
+
+  const handleLoadDraft = useCallback(async (draftId) => {
+    if (!draftId) {
+      setSelectedDraftId('')
+      setDraftTitle('')
+      return
+    }
+    setDraftBusy(true)
+    setDraftNotice('')
+    try {
+      const result = await apiFetch('/api/content/drafts/' + encodeURIComponent(draftId))
+      const draft = result.draft
+      if (!draft) throw new Error('The selected draft was not returned by the server.')
+      const savedContent = draft.content && typeof draft.content === 'object' ? draft.content : {}
+      setSelectedDraftId(draft.id)
+      setDraftTitle(draft.title || '')
+      setSelectedPlatform(draft.platform)
+      setCaption(draft.caption || '')
+      setGeneratedContent(savedContent.generatedContent ? { ...savedContent.generatedContent, caption: draft.caption || savedContent.generatedContent.caption || '' } : null)
+      if (savedContent.prompt) setPrompt(savedContent.prompt)
+      if (savedContent.inputs && typeof savedContent.inputs === 'object') {
+        setInputs(current => ({ ...current, ...savedContent.inputs }))
+      }
+      setDraftNotice('Draft loaded.')
+    } catch (error) {
+      setDraftNotice(error.message || 'Draft could not be loaded.')
+    } finally {
+      setDraftBusy(false)
+    }
+  }, [])
+
 
   /* ─── Handlers ─── */
-  const pollJobStatus = async (jobId, maxAttempts = 60, intervalMs = 3000) => {
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const status = await apiFetch(`/api/jobs/${jobId}`)
-      if (status.state === 'completed') return status
-      if (status.state === 'failed') throw new Error(status.failedReason || 'Job failed')
-      await new Promise((r) => setTimeout(r, intervalMs))
-    }
-    throw new Error('Job timed out')
-  }
+
 
   const handleGenerate = useCallback(async () => {
     setIsGenerating(true)
+    setGenerationError('')
     try {
       const payload = {
         jobType: 'research',
@@ -65,25 +110,24 @@ export default function CreateContent() {
         goal: inputs.goal,
         tone: inputs.tone,
       }
-      const queued = await apiFetch('/api/orchestrator', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      })
-      const result = await pollJobStatus(queued.jobId)
-      if (result && result.result) {
-        const content = result.result
-        setGeneratedContent({
-          hook: content.hook || '',
-          body: content.body || '',
-          cta: content.cta || '',
-          caption: content.caption || '',
-          hashtags: content.hashtags || '',
-          script: content.script || '',
-          hookVariations: content.hookVariations || [],
-        })
-        setCaption(content.caption || '')
+      const queued = await startEngineJob('content-generation', payload)
+      const result = await waitForEngineJob('content-generation', queued.job_id)
+      if (!result?.result || typeof result.result !== 'object' || Array.isArray(result.result)) {
+        throw new Error('The content engine completed without returning generated content.')
       }
+      const content = result.result
+      setGeneratedContent({
+        hook: content.hook || '',
+        body: content.body || '',
+        cta: content.cta || '',
+        caption: content.caption || '',
+        hashtags: content.hashtags || '',
+        script: content.script || '',
+        hookVariations: Array.isArray(content.hookVariations) ? content.hookVariations : [],
+      })
+      setCaption(content.caption || '')
     } catch (err) {
+      setGenerationError(err.message || 'Content generation failed. Please try again.')
       console.error('Generation failed:', err)
     } finally {
       setIsGenerating(false)
@@ -92,6 +136,7 @@ export default function CreateContent() {
 
   const handleRegenerate = useCallback(async () => {
     setIsGenerating(true)
+    setGenerationError('')
     try {
       const payload = {
         jobType: 'research',
@@ -103,25 +148,24 @@ export default function CreateContent() {
         tone: inputs.tone,
         regenerate: true,
       }
-      const queued = await apiFetch('/api/orchestrator', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      })
-      const result = await pollJobStatus(queued.jobId)
-      if (result && result.result) {
-        const content = result.result
-        setGeneratedContent({
-          hook: content.hook || '',
-          body: content.body || '',
-          cta: content.cta || '',
-          caption: content.caption || '',
-          hashtags: content.hashtags || '',
-          script: content.script || '',
-          hookVariations: content.hookVariations || [],
-        })
-        setCaption(content.caption || '')
+      const queued = await startEngineJob('content-generation', payload)
+      const result = await waitForEngineJob('content-generation', queued.job_id)
+      if (!result?.result || typeof result.result !== 'object' || Array.isArray(result.result)) {
+        throw new Error('The content engine completed without returning generated content.')
       }
+      const content = result.result
+      setGeneratedContent({
+        hook: content.hook || '',
+        body: content.body || '',
+        cta: content.cta || '',
+        caption: content.caption || '',
+        hashtags: content.hashtags || '',
+        script: content.script || '',
+        hookVariations: Array.isArray(content.hookVariations) ? content.hookVariations : [],
+      })
+      setCaption(content.caption || '')
     } catch (err) {
+      setGenerationError(err.message || 'Content regeneration failed. Please try again.')
       console.error('Regeneration failed:', err)
     } finally {
       setIsGenerating(false)
@@ -139,29 +183,66 @@ export default function CreateContent() {
     }
   }, [])
 
+
 const handleSaveDraft = useCallback(async () => {
-try {
-const draft = {
-platform: selectedPlatform,
-clinic_name: inputs.clinicName,
-location: inputs.location,
-audience: inputs.audience,
-goal: inputs.goal,
-tone: inputs.tone,
-...generatedContent
-};
-const result = await apiFetch('/api/drafts', {
-method: 'POST',
-body: JSON.stringify({ draft }),
-});
-if (result.success) {
-setSavedDraft(true);
-setTimeout(() => setSavedDraft(false), 2500);
-}
-} catch (err) {
-console.error('Failed to save draft:', err);
-}
-}, [selectedPlatform, inputs, generatedContent]);
+    setDraftBusy(true)
+    setDraftNotice('')
+    try {
+      const draft = {
+        platform: selectedPlatform,
+        title: (draftTitle || generatedContent?.hook || ('Untitled ' + selectedPlatform + ' draft')).trim().slice(0, 200),
+        caption: caption || generatedContent?.caption || '',
+        content: {
+          prompt,
+          inputs: {
+            ...inputs,
+            avatarImage: typeof inputs.avatarImage === 'string' && inputs.avatarImage.startsWith('data:') ? null : inputs.avatarImage,
+          },
+          generatedContent: generatedContent ? { ...generatedContent, caption: caption || generatedContent.caption || '' } : null,
+        },
+        status: 'draft',
+      }
+      const url = selectedDraftId
+        ? '/api/content/drafts/' + encodeURIComponent(selectedDraftId)
+        : '/api/content/drafts'
+      const result = await apiFetch(url, {
+        method: selectedDraftId ? 'PUT' : 'POST',
+        body: JSON.stringify({ draft }),
+      })
+      const saved = result.draft
+      if (!saved?.id) throw new Error('The server did not confirm the saved draft.')
+      setSelectedDraftId(saved.id)
+      setDraftTitle(saved.title || draft.title)
+      setSavedDraft(true)
+      await loadDrafts()
+      setDraftNotice('Draft saved to this workspace.')
+      window.setTimeout(() => setSavedDraft(false), 2500)
+    } catch (error) {
+      setSavedDraft(false)
+      setDraftNotice(error.message || 'Draft could not be saved.')
+    } finally {
+      setDraftBusy(false)
+    }
+  }, [selectedPlatform, draftTitle, caption, prompt, inputs, generatedContent, selectedDraftId, loadDrafts])
+
+  const handleDeleteDraft = useCallback(async () => {
+    if (!selectedDraftId || !window.confirm('Delete this saved draft from this workspace?')) return
+    setDraftBusy(true)
+    setDraftNotice('')
+    try {
+      await apiFetch('/api/content/drafts/' + encodeURIComponent(selectedDraftId), { method: 'DELETE' })
+      setSelectedDraftId('')
+      setDraftTitle('')
+      setGeneratedContent(null)
+      setCaption('')
+      await loadDrafts()
+      setDraftNotice('Draft deleted.')
+    } catch (error) {
+      setDraftNotice(error.message || 'Draft could not be deleted.')
+    } finally {
+      setDraftBusy(false)
+    }
+  }, [selectedDraftId, loadDrafts]);
 
   /* ─── Preview content object passed to phone ─── */
   const previewContent = generatedContent ? {
@@ -254,6 +335,38 @@ console.error('Failed to save draft:', err);
                 <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Live Preview</span>
               </div>
               <PlatformSelector selected={selectedPlatform} onSelect={setSelectedPlatform} />
+              {generationError && <p className="mt-3 text-sm text-red-600" role="alert">{generationError}</p>}
+              <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="content-draft-title" className="block mb-1.5 text-xs font-semibold text-gray-500 dark:text-gray-400">Draft name</label>
+                  <input
+                    id="content-draft-title"
+                    value={draftTitle}
+                    onChange={(event) => setDraftTitle(event.target.value)}
+                    maxLength={200}
+                    placeholder="e.g. January product launch"
+                    className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm dark:border-gray-800 dark:bg-white/[0.03] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="saved-content-drafts" className="block mb-1.5 text-xs font-semibold text-gray-500 dark:text-gray-400">Saved drafts</label>
+                  <select
+                    id="saved-content-drafts"
+                    value={selectedDraftId}
+                    onChange={(event) => handleLoadDraft(event.target.value)}
+                    disabled={draftBusy}
+                    className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm dark:border-gray-800 dark:bg-gray-900 dark:text-white"
+                  >
+                    <option value="">New draft</option>
+                    {drafts.map((draft) => (
+                      <option key={draft.id} value={draft.id}>
+                        {draft.title || 'Untitled'} · {draft.platform} · {new Date(draft.updated_at).toLocaleDateString()}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              {draftNotice && <p className="mt-3 text-xs text-gray-500 dark:text-gray-400" role="status" aria-live="polite">{draftNotice}</p>}
               {generatedContent ? (
                 <PhoneMockup platform={selectedPlatform} content={previewContent} caption={caption} onCaptionChange={setCaption} />
               ) : (
@@ -287,9 +400,10 @@ console.error('Failed to save draft:', err);
                 <button onClick={handleRegenerate} disabled={isGenerating}
                   className="flex items-center justify-center gap-2 h-11 rounded-xl text-sm font-semibold border border-gray-200 bg-white text-gray-700 hover:border-gray-300 dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-300 dark:hover:border-gray-700 transition-all disabled:opacity-50"
                 ><RefreshCw size={16} className={isGenerating ? 'animate-spin' : ''} /> Regenerate</button>
-                <button onClick={handleSaveDraft}
+                <button onClick={handleSaveDraft} disabled={draftBusy}
                   className={`flex items-center justify-center gap-2 h-11 rounded-xl text-sm font-semibold transition-all ${savedDraft ? 'bg-brand-500 text-white shadow-lg shadow-brand-500/20' : 'border border-gray-200 bg-white text-gray-700 hover:border-gray-300 dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-300 dark:hover:border-gray-700'}`}
-                >{savedDraft ? <CheckCheck size={16} /> : <Save size={16} />} {savedDraft ? 'Saved!' : 'Save Draft'}</button>
+                >{draftBusy ? <Loader2 size={16} className="animate-spin" /> : savedDraft ? <CheckCheck size={16} /> : <Save size={16} />} {draftBusy ? 'Saving...' : savedDraft ? 'Saved!' : selectedDraftId ? 'Update Draft' : 'Save Draft'}</button>
+                {selectedDraftId && <button onClick={handleDeleteDraft} disabled={draftBusy} className="col-span-2 sm:col-span-1 flex items-center justify-center h-11 rounded-xl border border-red-200 text-sm font-semibold text-red-600 disabled:opacity-50">Delete Draft</button>}
               </div>
             )}
           </div>

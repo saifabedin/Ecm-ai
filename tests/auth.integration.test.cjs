@@ -137,7 +137,7 @@ test('engine routes reject anonymous callers before workflow execution', async (
   assert.equal(response.status, 401);
 });
 
-test('engine routes require a brand context after authentication', async () => {
+test('engine routes reject a JWT whose user identity is absent from the database', async () => {
   const jwt = require('jsonwebtoken');
   const token = jwt.sign(
     { user_id: 'route-test-user', brand_id: '11111111-1111-4111-8111-111111111111', role: 'admin' },
@@ -149,11 +149,11 @@ test('engine routes require a brand context after authentication', async () => {
     token,
     body: { input: { prompt: 'must not run' } }
   });
-  assert.equal(response.status, 400);
-  assert.match(response.body.message, /brand_id/i);
+  assert.equal(response.status, 401);
+  assert.equal(response.body.error_code, 'INVALID_TOKEN');
 });
 
-test('engine routes reject caller-supplied brand headers that differ from signed JWT ownership', async () => {
+test('engine routes reject a JWT for a non-existent user before evaluating caller-supplied tenant headers', async () => {
   const jwt = require('jsonwebtoken');
   const brandA = '11111111-1111-4111-8111-111111111111';
   const brandB = '22222222-2222-4222-8222-222222222222';
@@ -168,7 +168,8 @@ test('engine routes reject caller-supplied brand headers that differ from signed
     brandId: brandB,
     body: { input: { prompt: 'must not run' } }
   });
-  assert.equal(response.status, 403);
+  assert.equal(response.status, 401);
+  assert.equal(response.body.error_code, 'INVALID_TOKEN');
 });
 
 test('command routes reject anonymous callers and requests without a brand context', async () => {
@@ -189,8 +190,8 @@ test('command routes reject anonymous callers and requests without a brand conte
     token,
     body: { command: '/status' }
   });
-  assert.equal(missingBrand.status, 400);
-  assert.match(missingBrand.body.message, /brand_id/i);
+  assert.equal(missingBrand.status, 401);
+  assert.equal(missingBrand.body.error_code, 'INVALID_TOKEN');
 });
 
 test('command routes reject a caller-selected brand outside signed JWT ownership', async () => {
@@ -208,7 +209,8 @@ test('command routes reject a caller-selected brand outside signed JWT ownership
     brandId: brandB,
     body: { command: '/status' }
   });
-  assert.equal(response.status, 403);
+  assert.equal(response.status, 401);
+  assert.equal(response.body.error_code, 'INVALID_TOKEN');
 });
 
 test('legacy scrypt seed credentials are accepted and upgraded to bcrypt', async () => {
@@ -235,3 +237,73 @@ test('legacy scrypt seed credentials are accepted and upgraded to bcrypt', async
   assert.ok(stored.rows[0].password_hash.startsWith('bcrypt-sha256:$2'));
 });
 
+
+test('authenticated session endpoint returns database-authoritative identity and role', async () => {
+  const email = `session-current-${Date.now()}@example.test`;
+  const registration = await request('/api/auth/register', {
+    method: 'POST',
+    body: { name: 'Session Current Role Workspace', email, password: 'Session-Current-123!' }
+  });
+  assert.equal(registration.status, 201);
+
+  const initial = await request('/api/auth/me', { token: registration.body.token });
+  assert.equal(initial.status, 200);
+  assert.equal(initial.body.user.role, 'admin');
+  assert.equal(initial.body.user.brand_id, registration.body.user.brand_id);
+
+  await pool.query("UPDATE users SET role = 'user' WHERE user_id = $1", [registration.body.user.user_id]);
+  const changed = await request('/api/auth/me', { token: registration.body.token });
+  assert.equal(changed.status, 200);
+  assert.equal(changed.body.user.role, 'user');
+
+  await pool.query('UPDATE brands SET is_active = FALSE WHERE brand_id = $1', [registration.body.user.brand_id]);
+  const revoked = await request('/api/auth/me', { token: registration.body.token });
+  assert.equal(revoked.status, 401);
+  assert.equal(revoked.body.error_code, 'SESSION_REVOKED');
+  await pool.query('UPDATE brands SET is_active = TRUE WHERE brand_id = $1', [registration.body.user.brand_id]);
+});
+
+test('database-revoked non-admin cannot run paid-media engine or privileged commands', async () => {
+  const email = `revoked-role-${Date.now()}@example.test`;
+  const registration = await request('/api/auth/register', {
+    method: 'POST',
+    body: { name: 'Revoked Role Workspace', email, password: 'Revoked-Role-123!' }
+  });
+  assert.equal(registration.status, 201);
+  const { user, token } = registration.body;
+  await pool.query("UPDATE users SET role = 'user' WHERE user_id = $1", [user.user_id]);
+
+  const onboarding = await request('/api/onboarding/connections', {
+    method: 'POST', token, brandId: user.brand_id,
+    body: { whatsapp_number: '+910000000000' }
+  });
+  assert.equal(onboarding.status, 403);
+  assert.equal(onboarding.body.error_code, 'FORBIDDEN');
+
+  const engine = await request('/api/engines/campaign-activate/run', {
+    method: 'POST',
+    token,
+    brandId: user.brand_id,
+    body: { input: { campaign_id: 'should-not-run', action: 'activate' } }
+  });
+  assert.equal(engine.status, 403);
+  assert.equal(engine.body.error_code, 'FORBIDDEN');
+
+  const deploy = await request('/api/command', {
+    method: 'POST',
+    token,
+    brandId: user.brand_id,
+    body: { command: '/deploy', args: { engine_id: 'campaign-activate' } }
+  });
+  assert.equal(deploy.status, 403);
+  assert.equal(deploy.body.error_code, 'FORBIDDEN');
+
+  const optimize = await request('/api/command', {
+    method: 'POST',
+    token,
+    brandId: user.brand_id,
+    body: { command: '/optimize' }
+  });
+  assert.equal(optimize.status, 403);
+  assert.equal(optimize.body.error_code, 'FORBIDDEN');
+});

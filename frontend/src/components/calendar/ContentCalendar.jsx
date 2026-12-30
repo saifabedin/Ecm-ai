@@ -79,13 +79,14 @@ export default function ContentCalendar() {
   /* ─── State ─── */
   const [currentYear, setCurrentYear] = useState(today.getFullYear())
   const [currentMonth, setCurrentMonth] = useState(today.getMonth())
-  const [scheduledPosts, setScheduledPosts] = useState(initialScheduled)
+  const [scheduledPosts] = useState([])
   const [drafts, setDrafts] = useState([])
   const [modalOpen, setModalOpen] = useState(false)
   const [selectedDate, setSelectedDate] = useState(null)
   const [draggedDraft, setDraggedDraft] = useState(null)
   const [detailPost, setDetailPost] = useState(null)
   const [detailDraft, setDetailDraft] = useState(null)
+  const [calendarNotice, setCalendarNotice] = useState('Scheduling and publishing are not enabled yet. Saved drafts are available below.')
 
   // Schedule form state
   const [scheduleForm, setScheduleForm] = useState({
@@ -94,9 +95,6 @@ export default function ContentCalendar() {
     caption: '',
   })
 
-  // Frequency settings
-  const [postsPerWeek, setPostsPerWeek] = useState(5)
-  const [dailyPosting, setDailyPosting] = useState(false)
 
   /* ─── Calendar data ─── */
   const calendarCells = useMemo(() => getCalendarDays(currentYear, currentMonth), [currentYear, currentMonth])
@@ -109,49 +107,25 @@ export default function ContentCalendar() {
   const tomorrowKey = dateKey(today.getFullYear(), today.getMonth(), today.getDate() + 1)
 
   /* ─── Week count for frequency ─── */
-  const totalPostsThisMonth = scheduledPosts.filter(p => p.date.startsWith(`${currentYear}-${String(currentMonth+1).padStart(2,'0')}`)).length
-  const weeksInMonth = Math.ceil(new Date(currentYear, currentMonth + 1, 0).getDate() / 7)
-  const targetPosts = postsPerWeek * weeksInMonth
-  const isBelowTarget = totalPostsThisMonth < targetPosts
-  const tomorrowPosts = postsForDate(tomorrowKey)
 
   /* ─── Data loading ─── */
 useEffect(() => {
-const loadScheduledPosts = async () => {
-try {
-const result = await apiFetch('/api/scheduled-posts');
-const loadedScheduledPosts = result.scheduledPosts.map(post => ({
-id: post.id,
-platform: post.platform,
-time: post.scheduled_time,
-caption: post.caption,
-date: post.scheduled_date
-}));
-setScheduledPosts(loadedScheduledPosts);
-} catch (err) {
-console.error('Failed to load scheduled posts:', err);
-}
-};
-loadScheduledPosts();
-}, []);
-
-useEffect(() => {
-const loadDrafts = async () => {
-try {
-const result = await apiFetch('/api/drafts');
-const loadedDrafts = result.drafts.map(draft => ({
-id: draft.id,
-caption: draft.caption,
-platform: draft.platform,
-}));
-setDrafts(loadedDrafts);
-} catch (err) {
-console.error('Failed to load drafts:', err);
-}
-};
-loadDrafts();
-}, []);
-
+  let active = true
+  apiFetch('/api/content/drafts?limit=100')
+    .then(result => {
+      if (!active) return
+      setDrafts((result.drafts || []).map(draft => ({
+        id: draft.id,
+        title: draft.title,
+        caption: draft.caption,
+        platform: draft.platform,
+      })))
+    })
+    .catch(error => {
+      if (active) setCalendarNotice(error.message || 'Saved drafts could not be loaded.')
+    })
+  return () => { active = false }
+}, [])
 /* ─── Navigation ─── */
   const prevMonth = () => {
     if (currentMonth === 0) { setCurrentMonth(11); setCurrentYear(y => y - 1) }
@@ -166,74 +140,26 @@ loadDrafts();
   /* ─── Drag & Drop ─── */
   const handleDragStart = (draft) => { setDraggedDraft(draft) }
   const handleDragOver = (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move' }
-  const handleDrop = (e, dk) => {
+  const handleDrop = (e) => {
     e.preventDefault()
-    if (!draggedDraft) return
-    setSelectedDate(dk)
-    setScheduleForm({ platform: draggedDraft.platform, time: '10:00', caption: draggedDraft.caption })
-    setModalOpen(true)
+    setCalendarNotice('Post scheduling is not enabled yet. Your saved drafts remain available here.')
+    setDraggedDraft(null)
   }
   const handleDragEnd = () => { setDraggedDraft(null) }
 
   /* ─── Cell click → open scheduler ─── */
-  const handleCellClick = (dk) => {
-    setSelectedDate(dk)
-    setScheduleForm({ platform: 'instagram', time: '10:00', caption: '' })
-    setModalOpen(true)
-  }
+  const handleCellClick = () => setCalendarNotice('Post scheduling is not enabled yet. Your saved drafts remain available here.')
 
-  /* ─── Schedule post ─── */
+  /* Scheduling stays disabled until a durable scheduler and publisher are connected. */
   const handleSchedule = async () => {
-    const timeHour = parseInt(scheduleForm.time.split(':')[0])
-    const ampm = timeHour >= 12 ? 'PM' : 'AM'
-    const displayHour = timeHour > 12 ? timeHour - 12 : (timeHour === 0 ? 12 : timeHour)
-    const mins = scheduleForm.time.split(':')[1]
-
-    // Prepare data for backend
-    const scheduledPost = {
-      platform: scheduleForm.platform,
-      caption: scheduleForm.caption,
-      scheduled_date: selectedDate,
-      scheduled_time: scheduleForm.time,
-      status: 'scheduled'
-    };
-
-try {
-const result = await apiFetch('/api/scheduled-posts', {
-method: 'POST',
-body: JSON.stringify({ scheduledPost }),
-});
-if (result.success) {
-const newPost = {
-id: result.id,
-platform: scheduleForm.platform,
-time: `${displayHour}:${mins} ${ampm}`,
-caption: scheduleForm.caption,
-date: selectedDate,
-}
-setScheduledPosts(prev => [...prev, newPost])
-if (draggedDraft) {
-setDrafts(prev => prev.filter(d => d.id !== draggedDraft.id))
-setDraggedDraft(null)
-}
-setModalOpen(false)
-}
-} catch (err) {
-console.error('Failed to save scheduled post:', err);
-}
+    setCalendarNotice('Post scheduling is not enabled yet. Your saved drafts remain available here.')
+    setModalOpen(false)
   }
 
-  /* ─── Delete scheduled post ─── */
-const handleDeletePost = async (postId) => {
-try {
-await apiFetch(`/api/scheduled-posts/${postId}`, { method: 'DELETE' });
-setScheduledPosts(prev => prev.filter(p => p.id !== postId));
-setDetailPost(null);
-} catch (err) {
-console.error('Failed to delete scheduled post:', err);
-}
-}
-
+  const handleDeletePost = async () => {
+    setCalendarNotice('There are no scheduled posts to remove.')
+    setDetailPost(null)
+  }
   /* ─── Shared style tokens ─── */
   const inputClass = "h-11 w-full rounded-xl border border-gray-200 bg-white px-4 text-sm text-gray-800 shadow-theme-xs placeholder:text-gray-400 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/10 dark:border-gray-800 dark:bg-white/[0.03] dark:text-white/90 dark:placeholder:text-white/30 dark:focus:border-brand-500"
   const selectClass = "h-11 w-full rounded-xl border border-gray-200 bg-white px-4 text-sm text-gray-800 shadow-theme-xs focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/10 dark:border-gray-800 dark:bg-white/[0.03] dark:text-white/90 dark:focus:border-brand-500 appearance-none cursor-pointer"
@@ -247,16 +173,18 @@ console.error('Failed to delete scheduled post:', err);
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Plan, schedule, and manage your content visually</p>
         </div>
         <button
-          onClick={() => { setSelectedDate(todayKey); setScheduleForm({ platform: 'instagram', time: '10:00', caption: '' }); setModalOpen(true) }}
+          onClick={() => setCalendarNotice('Post scheduling is not enabled yet. Your saved drafts remain available here.')}
+          disabled
           className="flex items-center gap-2 h-11 px-5 bg-brand-500 text-white rounded-xl text-sm font-bold hover:bg-brand-600 transition-colors shadow-lg shadow-brand-500/20"
         >
           <Plus size={18} />
-          Schedule Post
+          Scheduling unavailable
         </button>
       </div>
 
       {/* ─── Alert Banners ─── */}
-      {tomorrowPosts.length === 0 && (
+      {calendarNotice && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300" role="status">{calendarNotice}</div>}
+      {false && tomorrowPosts.length === 0 && (
         <div className="mb-4 flex items-center gap-3 rounded-xl border border-warning-500/30 bg-warning-50 px-5 py-3 dark:bg-warning-500/5 dark:border-warning-500/20">
           <AlertTriangle size={16} className="text-warning-500 shrink-0" />
           <p className="text-sm text-gray-700 dark:text-gray-300">
@@ -264,15 +192,6 @@ console.error('Failed to delete scheduled post:', err);
           </p>
         </div>
       )}
-      {isBelowTarget && (
-        <div className="mb-4 flex items-center gap-3 rounded-xl border border-brand-500/20 bg-brand-50 px-5 py-3 dark:bg-brand-500/5 dark:border-brand-500/20">
-          <Info size={16} className="text-brand-500 shrink-0" />
-          <p className="text-sm text-gray-700 dark:text-gray-300">
-            You have <span className="font-bold text-brand-500">{totalPostsThisMonth}</span> posts this month — target is <span className="font-bold">{targetPosts}</span> ({postsPerWeek}/week). Keep scheduling!
-          </p>
-        </div>
-      )}
-
       {/* ─── Two Column Layout ─── */}
       <div className="grid grid-cols-1 lg:grid-cols-10 gap-6">
 
@@ -370,47 +289,6 @@ console.error('Failed to delete scheduled post:', err);
             </div>
           </div>
 
-          {/* ─── Frequency Settings ─── */}
-          <div className="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03]">
-            <div className="flex items-center gap-2 mb-4">
-              <Settings2 size={15} className="text-brand-500" />
-              <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Posting Frequency</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-6">
-              <div className="flex items-center gap-3">
-                <label className="text-sm text-gray-600 dark:text-gray-400">Posts per week</label>
-                <div className="relative">
-                  <select
-                    value={postsPerWeek}
-                    onChange={(e) => setPostsPerWeek(Number(e.target.value))}
-                    className="h-9 rounded-lg border border-gray-200 bg-white px-3 pr-8 text-sm text-gray-800 shadow-theme-xs focus:border-brand-500 focus:outline-none dark:border-gray-800 dark:bg-white/[0.03] dark:text-white/90 appearance-none cursor-pointer"
-                  >
-                    {[1,2,3,4,5,6,7].map(n => <option key={n} value={n}>{n}</option>)}
-                  </select>
-                  <div className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2">
-                    <svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="text-gray-400"/></svg>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-sm text-gray-600 dark:text-gray-400">Daily posting</label>
-                <button
-                  onClick={() => setDailyPosting(!dailyPosting)}
-                  className={`relative w-10 h-[22px] rounded-full transition-colors ${dailyPosting ? 'bg-brand-500' : 'bg-gray-200 dark:bg-gray-700'}`}
-                >
-                  <span className={`absolute top-[3px] w-4 h-4 rounded-full bg-white shadow transition-all ${dailyPosting ? 'left-[22px]' : 'left-[3px]'}`} />
-                </button>
-              </div>
-
-              <div className="ml-auto flex items-center gap-2">
-                <Sparkles size={14} className="text-amber-500" />
-                <span className="text-xs text-gray-500 dark:text-gray-400">
-                  Best days: <span className="font-semibold text-gray-700 dark:text-gray-300">Tue, Thu, Sat</span>
-                </span>
-              </div>
-            </div>
-          </div>
         </div>
 
         {/* ═══ RIGHT: Draft Panel ═══ */}
@@ -428,8 +306,8 @@ console.error('Failed to delete scheduled post:', err);
               {drafts.length === 0 && (
                 <div className="py-8 text-center">
                   <CheckCircle2 size={24} className="mx-auto mb-2 text-success-500" />
-                  <p className="text-sm font-semibold text-gray-500 dark:text-gray-400">All drafts scheduled!</p>
-                  <p className="text-xs text-gray-400 mt-0.5">Create new content to add drafts.</p>
+                  <p className="text-sm font-semibold text-gray-500 dark:text-gray-400">No saved drafts yet</p>
+                  <p className="text-xs text-gray-400 mt-0.5">Create content and save it to this workspace.</p>
                 </div>
               )}
 
@@ -439,9 +317,6 @@ console.error('Failed to delete scheduled post:', err);
                 return (
                   <div
                     key={draft.id}
-                    draggable
-                    onDragStart={() => handleDragStart(draft)}
-                    onDragEnd={handleDragEnd}
                     onClick={() => setDetailDraft(draft)}
                     className="group flex items-start gap-3 p-3 rounded-xl border border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-white/[0.02] hover:border-gray-200 dark:hover:border-gray-700 hover:shadow-theme-xs cursor-grab active:cursor-grabbing transition-all pointer-events-auto active:scale-95"
                   >
@@ -471,7 +346,7 @@ console.error('Failed to delete scheduled post:', err);
             {/* Tip */}
             <div className="px-5 py-3 border-t border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-white/[0.01]">
               <p className="text-[11px] text-gray-400 dark:text-gray-500 text-center">
-                💡 Drag a draft onto a calendar day to schedule it
+                Scheduling is not enabled yet. Drafts remain saved in your workspace.
               </p>
             </div>
           </div>
@@ -650,6 +525,7 @@ console.error('Failed to delete scheduled post:', err);
                   Close
                 </button>
                 <button
+                  disabled
                   onClick={() => {
                     setDetailDraft(null);
                     setSelectedDate(todayKey);

@@ -38,6 +38,26 @@ test('schema contract accepts required column types, nullability, indexes and te
   assert.deepEqual(validateSchemaSnapshot(validSnapshot()), []);
 });
 
+test('schema contract can verify one migration domain without requiring unrelated tables', () => {
+  const snapshot = validSnapshot();
+  const uuidTables = ['brands', 'users', 'engine_jobs', 'agent_logs', 'commands'];
+  snapshot.columns = snapshot.columns.filter(column => uuidTables.includes(column.table_name));
+  snapshot.constraints = snapshot.constraints.filter(item => uuidTables.includes(item.table_name));
+  snapshot.indexes = snapshot.indexes.filter(name =>
+    name.startsWith('idx_brands_') || name.startsWith('idx_users_') ||
+    name.startsWith('idx_engine_jobs_') || name.startsWith('idx_agent_logs_') ||
+    name.startsWith('idx_commands_'));
+  assert.deepEqual(validateSchemaSnapshot(snapshot, uuidTables), []);
+});
+
+test('domain schema verification still detects missing indexes within the selected domain', () => {
+  const snapshot = validSnapshot();
+  const uuidTables = ['brands', 'users', 'engine_jobs', 'agent_logs', 'commands'];
+  snapshot.indexes = snapshot.indexes.filter(name => name !== 'idx_engine_jobs_status');
+  const errors = validateSchemaSnapshot(snapshot, uuidTables);
+  assert.ok(errors.some(error => error.includes('Missing required index idx_engine_jobs_status')));
+});
+
 test('schema contract detects missing columns, incompatible types and nullable tenant IDs', () => {
   const snapshot = validSnapshot();
   snapshot.columns = snapshot.columns.filter(column => column.table_name !== 'users' || column.column_name !== 'brand_id');

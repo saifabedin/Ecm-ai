@@ -1,36 +1,35 @@
 # ecm-backend
 
-Use for all Node.js backend tasks on ECM-AI-OS — `.cjs` routes, services, controllers, middleware, BullMQ jobs, PostgreSQL queries. Activates on Express, `.cjs` files, API endpoints, tenant isolation work.
+Use for backend tasks in the FixMyLeads / ECM-AI repository.
 
-## Structure
-- `backend/api-server.cjs` — Express entry (port 4000)
-- `backend/orchestrator/` — Master Agent orchestration
-- `backend/queues/` — BullMQ job queue + worker
-- `backend/controllers/` — Route handlers
-- `backend/middleware/` — Auth, brandId, error handler, rate limiter
-- `backend/db/` — pg Pool client, migrations
-- `backend/engines/` — 9 AI engines (research, content, image, video, publish, ads, tracking, optimization, delayed)
-- `backend/ai/` — 32 AI service integrations (LLM, TTS, video, analysis)
-- `backend/agents/` — Master Agent, memory agents
-- `backend/routes/` — API route definitions
+## Active structure
 
-## Patterns
-- All API handlers receive `req.brandId` (UUID v4 string) from middleware
-- DB queries filter by `brand_id` on every row
-- Responses are `{ success: true, data }` or `{ success: false, error }`
-- Engines run sequentially 1→9 via Master Agent
-- BullMQ queue `ai-jobs` with 5 retry attempts + exponential backoff
+- `server.js` — API process entrypoint.
+- `src/app.js` — Express app, middleware and route mounting.
+- `src/routes/` — active API routes, including auth, onboarding, commands, integrations and engine routes.
+- `src/services/` — active OAuth and engine-job services.
+- `src/middleware/` — JWT, tenant, rate-limit and error handling.
+- `backend/db/` — migration registry and schema contracts used by active migrations.
+- `backend/queues/worker.cjs` — legacy BullMQ worker; quarantined, not part of the active runtime.
+- `backend/routes/`, `backend/controllers/`, and much of `backend/ai/` and `backend/engines/` are legacy/worker-side code unless an active import proves otherwise.
+
+## Required patterns
+
+- Tenant identifier is UUID `brand_id`; use authenticated `req.brand_id`, never trust a client-supplied tenant header.
+- Scope every tenant-owned query by `brand_id`.
+- Engine dispatch persists `engine_jobs` before webhook dispatch; callbacks use the configured callback secret.
+- OAuth tokens stay encrypted and server-side. Logs may contain safe Meta error code/type/message/trace ID only after redaction.
+- Campaign write engines are disabled by default and require an explicit feature flag plus workspace-admin authorization.
 
 ## Commands
+
 ```bash
-node backend/api-server.cjs              # start API
-node backend/queues/worker.cjs            # start worker
-node backend/db/<migration>.cjs           # run migration
-curl http://localhost:4000/health         # health check
+npm test
+npm run lint
+npm run check:syntax
+npm run migrate
+npm run migrate:shared-memory
+npm run db:verify-schema
 ```
 
-## Gotchas
-- Two codebases exist: `backend/` (runtime) and `src/` (legacy agentic)
-- brand_id is ALWAYS required — no brand_id = 401
-- `requireSuperAdmin` middleware for admin-only routes
-- Razorpay webhook MUST be mounted BEFORE `express.json()` in api-server.cjs
+Migrations use direct `NEON_DATABASE_URL`; never place a privileged migration URL in the API runtime environment. Do not start the quarantined worker.
